@@ -7,10 +7,65 @@ class MusicPlayer {
         this.playMode = 'list'; // list, single, random
         this.volume = 1;
         this.lyrics = [];
+        this.musicLibrary = []; // 本地歌曲库
+        this.playlists = {}; // 歌单 { name: { songs: [] } }
 
+        console.log('MusicPlayer 初始化开始');
         this.initElements();
+        console.log('initElements 完成');
         this.bindEvents();
+        console.log('bindEvents 完成');
         this.loadConfig();
+        console.log('loadConfig 完成');
+        this.initLyricsDisplay();
+        this.loadMusicLibrary();
+        console.log('MusicPlayer 初始化完成');
+    }
+
+    initLyricsDisplay() {
+        this.lyrics = [];
+        this.currentLyricIndex = 0;
+        this.lyricsContainer = document.getElementById('lyrics-content');
+
+        // 音频时间更新时更新歌词
+        this.audio.addEventListener('timeupdate', () => {
+            this.updateLyrics();
+        });
+    }
+
+    // File System Access API values() polyfill
+    async* values(iterator) {
+        for await (const value of iterator) {
+            yield value;
+        }
+    }
+
+    // 保存本地歌曲库到localStorage
+    saveMusicLibrary() {
+        try {
+            localStorage.setItem('musicLibrary', JSON.stringify(this.musicLibrary));
+            console.log('本地歌曲库已保存');
+        } catch (err) {
+            console.error('保存失败:', err);
+        }
+    }
+
+    // 从localStorage加载本地歌曲库
+    loadMusicLibrary() {
+        try {
+            const saved = localStorage.getItem('musicLibrary');
+            if (saved) {
+                const library = JSON.parse(saved);
+                // 需要重新创建blob URL，因为URL.createObjectURL创建的URL不能持久化
+                this.musicLibrary = library.map(song => ({
+                    ...song,
+                    url: URL.createObjectURL(song.file)
+                }));
+                console.log(`已加载 ${this.musicLibrary.length} 首歌曲`);
+            }
+        } catch (err) {
+            console.error('加载失败:', err);
+        }
     }
 
     initElements() {
@@ -30,7 +85,16 @@ class MusicPlayer {
             playlistElement: document.getElementById('playlist'),
             musicFolder: document.getElementById('music-folder'),
             lyricsFolder: document.getElementById('lyrics-folder'),
-            scanMusicBtn: document.getElementById('scan-music')
+            scanMusicBtn: document.getElementById('scan-music'),
+            menuBtn: document.getElementById('menu-btn'),
+            menuDropdown: document.getElementById('menu-dropdown'),
+            togglePanelsBtn: document.querySelector('.toggle-panels-btn'),
+            tabPlaylist: document.getElementById('tab-playlist'),
+            tabPlaylists: document.getElementById('tab-playlists'),
+            tabLibrary: document.getElementById('tab-library'),
+            tabPlaylistBtn: document.querySelector('.tab-btn[data-tab="playlist"]'),
+            tabPlaylistsBtn: document.querySelector('.tab-btn[data-tab="playlists"]'),
+            tabLibraryBtn: document.querySelector('.tab-btn[data-tab="library"]'),
         };
     }
 
@@ -48,14 +112,25 @@ class MusicPlayer {
         if (this.elements.modeBtn) {
             this.elements.modeBtn.addEventListener('click', () => this.togglePlayMode());
         }
+        if (this.elements.togglePanelsBtn) {
+            this.elements.togglePanelsBtn.addEventListener('click', () => this.togglePanels());
+        }
         if (this.elements.volumeSlider) {
             this.elements.volumeSlider.addEventListener('input', (e) => this.setVolume(e.target.value));
         }
         if (this.elements.progressBar) {
             this.elements.progressBar.addEventListener('click', (e) => this.setProgress(e));
         }
-        if (this.elements.scanMusicBtn) {
-            this.elements.scanMusicBtn.addEventListener('click', () => this.scanMusic());
+
+        // tab切换事件
+        if (this.elements.tabPlaylistBtn) {
+            this.elements.tabPlaylistBtn.addEventListener('click', () => this.showTab('playlist'));
+        }
+        if (this.elements.tabPlaylistsBtn) {
+            this.elements.tabPlaylistsBtn.addEventListener('click', () => this.showTab('playlists'));
+        }
+        if (this.elements.tabLibraryBtn) {
+            this.elements.tabLibraryBtn.addEventListener('click', () => this.showTab('library'));
         }
 
         // 音频事件
@@ -63,6 +138,12 @@ class MusicPlayer {
         this.audio.addEventListener('timeupdate', () => this.updateProgress());
         this.audio.addEventListener('ended', () => this.handleEnded());
         this.audio.addEventListener('error', () => this.handleAudioError());
+
+        // 菜单功能
+        this.initMenu();
+
+        // 面板功能
+        this.initPanels();
     }
 
     togglePlay() {
@@ -217,21 +298,118 @@ class MusicPlayer {
         alert('音频播放出错，请检查文件格式或重新选择文件');
     }
 
+    // 切换菜单显示/隐藏
+    toggleMenu() {
+        const dropdown = this.elements.menuDropdown;
+        dropdown.classList.toggle('hidden');
+    }
+
+    // 初始化菜单事件
+    initMenu() {
+        if (this.elements.menuBtn) {
+            this.elements.menuBtn.addEventListener('click', () => this.toggleMenu());
+        }
+
+        // 点击页面其他地方关闭菜单
+        document.addEventListener('click', (e) => {
+            const dropdown = this.elements.menuDropdown;
+            const menuBtn = this.elements.menuBtn;
+            if (dropdown && menuBtn && !dropdown.contains(e.target) && !menuBtn.contains(e.target)) {
+                dropdown.classList.add('hidden');
+            }
+        });
+    }
+
+    // 切换面板显示/隐藏
+    togglePanels() {
+        const panels = document.getElementById('panels-container');
+        panels.classList.toggle('hidden');
+    }
+
+    // 关闭面板
+    closePanels() {
+        const panels = document.getElementById('panels-container');
+        panels.classList.add('hidden');
+    }
+
+    // 初始化面板事件
+    initPanels() {
+        // 关闭按钮
+        const closeBtn = document.getElementById('panels-close');
+        if (closeBtn) {
+            closeBtn.onclick = () => this.closePanels();
+        }
+
+        // 点击遮罩区域关闭
+        const panels = document.getElementById('panels-container');
+        panels.onclick = (e) => {
+            if (e.target === panels) {
+                this.closePanels();
+            }
+        };
+
+        // 扫描音乐按钮
+        const scanMusicBtn = document.getElementById('scan-music');
+        if (scanMusicBtn) {
+            scanMusicBtn.onclick = () => this.scanMusic();
+        }
+    }
+
+    // 切换显示的tab
+    showTab(tabName) {
+        // 隐藏所有tab内容
+        document.querySelectorAll('.tab-content').forEach(el => {
+            el.classList.remove('active');
+        });
+
+        // 移除所有tab按钮的active类
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.classList.remove('active');
+        });
+
+        // 显示指定的tab
+        const targetTab = document.getElementById(`tab-${tabName}`);
+        if (targetTab) {
+            targetTab.classList.add('active');
+        }
+
+        // 激活对应的tab按钮
+        const targetBtn = document.querySelector(`.tab-btn[data-tab="${tabName}"]`);
+        if (targetBtn) {
+            targetBtn.classList.add('active');
+        }
+
+        // 保存当前tab到配置
+        localStorage.setItem('lastTab', tabName);
+    }
+
     loadConfig() {
         const config = localStorage.getItem('musicPlayerConfig');
         if (config) {
             const parsedConfig = JSON.parse(config);
-            if (this.elements.musicFolder) {
-                this.elements.musicFolder.value = parsedConfig.musicFolder || '';
-            }
-            if (this.elements.lyricsFolder) {
-                this.elements.lyricsFolder.value = parsedConfig.lyricsFolder || '';
-            }
             this.volume = parsedConfig.volume || 1;
             if (this.elements.volumeSlider) {
                 this.elements.volumeSlider.value = this.volume;
             }
         }
+
+        // 面板默认隐藏，只有明确保存为显示时才显示
+        const panels = document.getElementById('panels-container');
+        if (panels) {
+            // 强制设置为隐藏，除非明确保存为true
+            const savedState = localStorage.getItem('showPanels');
+            if (savedState === 'true') {
+                panels.classList.remove('hidden');
+            } else {
+                panels.classList.add('hidden');
+                // 清除可能存在的旧值
+                localStorage.removeItem('showPanels');
+            }
+        }
+
+        // 加载上次显示的tab
+        const lastTab = localStorage.getItem('lastTab') || 'playlist';
+        this.showTab(lastTab);
     }
 
     saveConfig() {
@@ -248,49 +426,30 @@ class MusicPlayer {
         // 这里提供一个基于文件输入的方式来添加音乐
         const input = document.createElement('input');
         input.type = 'file';
-        input.accept = 'audio/mp3,audio/mpeg';
+        input.accept = '*/*';
         input.multiple = true;
 
         input.addEventListener('change', (e) => {
-            const files = e.target.files;
-            for (let i = 0; i < files.length; i++) {
-                const file = files[i];
-                if (file.type.includes('audio')) {
-                    const url = URL.createObjectURL(file);
-                    const song = {
-                        name: file.name.replace(/\.(mp3|mpeg)$/i, ''),
-                        url: url,
-                        artist: '未知艺术家'
-                    };
-                    this.playlist.push(song);
-                }
-            }
-            this.renderPlaylist();
+            const files = Array.from(e.target.files);
+            console.log('选择的文件:', files);
+            console.log('文件类型:', files.map(f => f.type));
 
-            // 如果是第一个文件，自动播放
-            if (this.playlist.length > 0 && !this.isPlaying) {
-                this.play(0);
+            // 过滤出音频文件
+            const audioFiles = files.filter(file => {
+                console.log(`文件 ${file.name}: type=${file.type}, name=${file.name}`);
+                return file.type.startsWith('audio/') || file.name.match(/\.(mp3|wav|ogg|m4a|flac|aac)$/i);
+            });
+
+            console.log('音频文件:', audioFiles);
+
+            if (audioFiles.length > 0) {
+                this.addFilesToLibrary(audioFiles);
+            } else {
+                alert('没有找到音频文件，请选择音频文件后再试');
             }
         });
 
         input.click();
-    }
-
-    addFile(file) {
-        if (file.type.includes('audio')) {
-            const url = URL.createObjectURL(file);
-            const song = {
-                name: file.name.replace(/\.(mp3|mpeg)$/i, ''),
-                url: url,
-                artist: '未知艺术家'
-            };
-            this.playlist.push(song);
-            this.renderPlaylist();
-
-            if (this.playlist.length === 1) {
-                this.play(0);
-            }
-        }
     }
 
     renderPlaylist() {
@@ -333,7 +492,486 @@ class MusicPlayer {
         console.log('显示歌词');
     }
 
-    // 播放列表
+    // 从文件系统扫描音乐目录
+    async scanMusicDirectory(directoryHandle) {
+        const audioFiles = [];
+        const files = [];
+
+        // 递归遍历目录
+        for await (const entry of values(directoryHandle.values())) {
+            if (entry.kind === 'file') {
+                if (entry.name.toLowerCase().match(/\.(mp3|wav|ogg|m4a|flac|aac)$/i)) {
+                    files.push(entry);
+                }
+            } else if (entry.kind === 'directory') {
+                const subFiles = await this.scanDirectoryRecursive(entry);
+                files.push(...subFiles);
+            }
+        }
+
+        // 创建音频文件对象
+        for (const file of files) {
+            const url = URL.createObjectURL(file);
+            audioFiles.push({
+                name: file.name.replace(/\.[^.]+$/, ''),
+                url: url,
+                artist: '未知艺术家',
+                album: '未知专辑',
+                genre: '未知流派',
+                duration: null,
+                file: file,
+                handle: file
+            });
+        }
+
+        this.musicLibrary = [...this.musicLibrary, ...audioFiles];
+        return audioFiles;
+    }
+
+    async scanDirectoryRecursive(directoryHandle) {
+        const files = [];
+        for await (const entry of values(directoryHandle.values())) {
+            if (entry.kind === 'file') {
+                if (entry.name.toLowerCase().match(/\.(mp3|wav|ogg|m4a|flac|aac)$/i)) {
+                    files.push(entry);
+                }
+            } else if (entry.kind === 'directory') {
+                const subFiles = await this.scanDirectoryRecursive(entry);
+                files.push(...subFiles);
+            }
+        }
+        return files;
+    }
+
+    async selectMusicFolder() {
+        // 使用文件选择器选择多个音乐文件
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'audio/*';
+        input.multiple = true;
+
+        input.addEventListener('change', (e) => {
+            const files = Array.from(e.target.files);
+            if (files.length > 0) {
+                this.addFilesToLibrary(files);
+            }
+        });
+
+        input.click();
+    }
+
+    async scanMusic() {
+        console.log('scanMusic 被调用');
+
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '*/*';
+        input.multiple = true;
+
+        console.log('创建 input 元素');
+
+        input.addEventListener('change', (e) => {
+            console.log('change 事件触发');
+            const files = Array.from(e.target.files);
+            console.log('选择的文件:', files);
+            console.log('文件类型:', files.map(f => f.type));
+
+            const audioFiles = files.filter(file => {
+                return file.type.startsWith('audio/') || file.name.match(/\.(mp3|wav|ogg|m4a|flac|aac)$/i);
+            });
+
+            console.log('音频文件:', audioFiles);
+
+            if (audioFiles.length > 0) {
+                this.addFilesToLibrary(audioFiles);
+            } else {
+                alert('没有找到音频文件，请选择音频文件后再试');
+            }
+        });
+
+        input.click();
+        console.log('调用 input.click()');
+    }
+
+    // 添加文件到本地歌曲库
+    addFilesToLibrary(files) {
+        let count = 0;
+        const audioFiles = [];
+
+        for (const file of files) {
+            if (file.type.startsWith('audio/')) {
+                const url = URL.createObjectURL(file);
+                audioFiles.push({
+                    name: file.name.replace(/\.[^.]+$/, ''),
+                    url: url,
+                    artist: '未知艺术家',
+                    album: '未知专辑',
+                    genre: '未知流派',
+                    duration: null,
+                    file: file
+                });
+                count++;
+            }
+        }
+
+        if (audioFiles.length > 0) {
+            this.musicLibrary = [...this.musicLibrary, ...audioFiles];
+            alert(`成功添加 ${audioFiles.length} 首歌曲到本地歌曲库`);
+            this.renderMusicLibrary();
+            this.saveMusicLibrary();
+            this.saveConfig();
+
+            // 如果是第一次添加歌曲，自动创建一个播放列表
+            if (this.playlist.length === 0) {
+                this.createPlaylist('默认播放列表');
+                this.playlist = audioFiles.map(s => ({
+                    name: s.name,
+                    url: s.url,
+                    artist: s.artist,
+                    album: s.album,
+                    genre: s.genre,
+                    duration: null
+                }));
+                this.renderPlaylist();
+            }
+        } else {
+            alert('没有找到音频文件');
+        }
+    }
+
+    // 渲染本地音乐库
+    renderMusicLibrary() {
+        const libraryContainer = document.getElementById('library-container');
+        if (!libraryContainer) return;
+
+        // 创建本地歌曲库UI
+        const filters = `
+            <div class="library-filters">
+                <input type="text" id="library-search" placeholder="搜索歌曲..." class="search-input">
+                <select id="library-filter">
+                    <option value="all">全部</option>
+                    <option value="artist">按艺术家</option>
+                    <option value="album">按专辑</option>
+                    <option value="genre">按流派</option>
+                </select>
+            </div>
+            <div class="library-content" id="library-content"></div>
+        `;
+
+        libraryContainer.innerHTML = `
+            <div class="library-section">
+                <h3>🎵 本地歌曲库</h3>
+                <div class="library-stats">
+                    <span>共 ${this.musicLibrary.length} 首歌曲</span>
+                </div>
+                <div class="library-actions">
+                    <button id="add-to-playlist" class="btn-small">添加到播放列表</button>
+                    <button id="play-selected" class="btn-small">播放选中</button>
+                </div>
+                ${filters}
+            </div>
+            <div class="library-songs" id="library-songs"></div>
+        `;
+
+        // 绑定事件
+        document.getElementById('library-search').addEventListener('input', (e) => {
+            this.filterMusicLibrary(e.target.value);
+        });
+
+        this.filterMusicLibrary('');
+    }
+
+    filterMusicLibrary(query) {
+        const filterType = document.getElementById('library-filter')?.value || 'all';
+        const filtered = this.musicLibrary.filter(song => {
+            const matchesQuery = song.name.toLowerCase().includes(query.toLowerCase()) ||
+                               song.artist.toLowerCase().includes(query.toLowerCase());
+            // 按艺术家、专辑、流派筛选
+            if (filterType !== 'all') {
+                const filterValue = document.getElementById(`filter-${filterType}`)?.value || '';
+                return matchesQuery && song[filterType]?.toLowerCase().includes(filterValue.toLowerCase());
+            }
+            return matchesQuery;
+        });
+
+        this.renderFilteredSongs(filtered, filterType);
+    }
+
+    renderFilteredSongs(songs, filterType) {
+        const container = document.getElementById('library-songs');
+        if (!container) return;
+
+        container.innerHTML = '';
+
+        if (songs.length === 0) {
+            container.innerHTML = '<p class="no-results">没有找到歌曲</p>';
+            return;
+        }
+
+        const songItems = songs.map((song, index) => `
+            <div class="library-song-item" data-index="${index}">
+                <input type="checkbox" class="song-checkbox" data-index="${index}">
+                <span class="song-name">${song.name}</span>
+                <span class="song-artist">${song.artist}</span>
+                ${filterType !== 'all' ? `<span class="song-${filterType}">${song[filterType]}</span>` : ''}
+            </div>
+        `).join('');
+
+        container.innerHTML = songItems;
+
+        // 绑定点击事件
+        container.querySelectorAll('.library-song-item').forEach(item => {
+            item.addEventListener('click', (e) => {
+                if (e.target.type !== 'checkbox') {
+                    const checkbox = item.querySelector('.song-checkbox');
+                    checkbox.checked = !checkbox.checked;
+                }
+            });
+        });
+
+        // 按艺术家、专辑、流派筛选
+        if (filterType !== 'all') {
+            const uniqueValues = [...new Set(songs.map(s => s[filterType]))];
+            const select = document.getElementById(`filter-${filterType}`);
+            if (select) {
+                select.innerHTML = `<option value="">全部 ${filterType}</option>` +
+                    uniqueValues.map(v => `<option value="${v}">${v}</option>`).join('');
+            }
+        }
+    }
+
+    // 获取所有艺术家
+    getArtists() {
+        return [...new Set(this.musicLibrary.map(s => s.artist).filter(a => a && a !== '未知艺术家'))].sort();
+    }
+
+    // 获取所有专辑
+    getAlbums() {
+        return [...new Set(this.musicLibrary.map(s => s.album).filter(a => a && a !== '未知专辑'))].sort();
+    }
+
+    // 获取所有流派
+    getGenres() {
+        return [...new Set(this.musicLibrary.map(s => s.genre).filter(g => g && g !== '未知流派'))].sort();
+    }
+
+    // 从本地歌曲库添加歌曲到播放列表
+    addFromLibrary(indices) {
+        if (!indices || indices.length === 0) {
+            alert('请先选择歌曲');
+            return;
+        }
+
+        indices.forEach(index => {
+            const song = this.musicLibrary[index];
+            if (song) {
+                this.playlist.push({
+                    name: song.name,
+                    url: song.url,
+                    artist: song.artist,
+                    album: song.album,
+                    genre: song.genre,
+                    duration: null
+                });
+            }
+        });
+
+        this.renderPlaylist();
+        alert(`已添加 ${indices.length} 首歌曲到播放列表`);
+    }
+
+    // 创建歌单
+    createPlaylist(name) {
+        if (!name.trim()) {
+            alert('请输入歌单名称');
+            return;
+        }
+
+        if (this.playlists[name]) {
+            alert('该歌单已存在');
+            return;
+        }
+
+        this.playlists[name] = { songs: [] };
+        this.renderPlaylists();
+        alert(`歌单 "${name}" 创建成功`);
+    }
+
+    // 删除歌单
+    deletePlaylist(name) {
+        if (!this.playlists[name]) {
+            return;
+        }
+
+        if (confirm(`确定要删除歌单 "${name}" 吗？`)) {
+            delete this.playlists[name];
+            this.renderPlaylists();
+        }
+    }
+
+    // 重命名歌单
+    async renamePlaylist(oldName, newName) {
+        if (!this.playlists[oldName]) {
+            return;
+        }
+
+        const playlist = this.playlists[oldName];
+        delete this.playlists[oldName];
+        this.playlists[newName] = playlist;
+        this.renderPlaylists();
+    }
+
+    // 渲染歌单列表
+    renderPlaylists() {
+        const playlistsContainer = document.getElementById('playlists-container');
+        if (!playlistsContainer) return;
+
+        playlistsContainer.innerHTML = `
+            <div class="playlists-section">
+                <h3>📋 歌单列表</h3>
+                <div class="playlist-actions">
+                    <input type="text" id="new-playlist-name" placeholder="新歌单名称">
+                    <button id="create-playlist" class="btn-small">创建</button>
+                </div>
+                <div class="playlists-list" id="playlists-list"></div>
+            </div>
+        `;
+
+        const playlistsList = document.getElementById('playlists-list');
+        playlistsList.innerHTML = '';
+
+        Object.keys(this.playlists).forEach(name => {
+            const playlist = this.playlists[name];
+            const playlistItem = document.createElement('div');
+            playlistItem.className = 'playlist-item';
+            playlistItem.innerHTML = `
+                <div class="playlist-info">
+                    <span class="playlist-name">${name}</span>
+                    <span class="playlist-count">${playlist.songs.length} 首歌曲</span>
+                </div>
+                <div class="playlist-actions-mini">
+                    <button class="btn-small btn-icon" data-playlist="${name}" data-action="play">▶</button>
+                    <button class="btn-small btn-icon" data-playlist="${name}" data-action="play-shuffle">🔀</button>
+                    <button class="btn-small btn-icon" data-playlist="${name}" data-action="add">+</button>
+                    <button class="btn-small btn-icon" data-playlist="${name}" data-action="delete">🗑</button>
+                </div>
+            `;
+
+            // 绑定事件
+            playlistItem.querySelector('[data-action="play"]').addEventListener('click', () => {
+                this.playPlaylist(name);
+            });
+
+            playlistItem.querySelector('[data-action="play-shuffle"]').addEventListener('click', () => {
+                this.playPlaylist(name, true);
+            });
+
+            playlistItem.querySelector('[data-action="add"]').addEventListener('click', () => {
+                this.openAddToPlaylistModal(name);
+            });
+
+            playlistItem.querySelector('[data-action="delete"]').addEventListener('click', () => {
+                this.deletePlaylist(name);
+            });
+
+            playlistsList.appendChild(playlistItem);
+        });
+
+        // 创建歌单按钮
+        document.getElementById('create-playlist').addEventListener('click', () => {
+            const name = document.getElementById('new-playlist-name').value;
+            this.createPlaylist(name);
+            document.getElementById('new-playlist-name').value = '';
+        });
+    }
+
+    // 从歌单添加歌曲
+    openAddToPlaylistModal(playlistName) {
+        const playlist = this.playlists[playlistName];
+        if (!playlist) return;
+
+        const songs = this.musicLibrary.map((song, index) => ({
+            name: song.name,
+            index: index
+        }));
+
+        const html = `
+            <div class="modal-overlay" id="modal-overlay">
+                <div class="modal">
+                    <div class="modal-header">
+                        <h3>添加歌曲到 "${playlistName}"</h3>
+                        <button class="btn-close" data-close>×</button>
+                    </div>
+                    <div class="modal-body">
+                        <select id="playlist-song-select" class="form-select">
+                            ${songs.map(s => `<option value="${s.index}">${s.name}</option>`).join('')}
+                        </select>
+                        <button id="add-song-to-playlist" class="btn-primary">添加</button>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        document.body.insertAdjacentHTML('beforeend', html);
+
+        document.getElementById('add-song-to-playlist').addEventListener('click', () => {
+            const songIndex = parseInt(document.getElementById('playlist-song-select').value);
+            this.playlists[playlistName].songs.push(songIndex);
+            alert(`已添加歌曲到 "${playlistName}"`);
+            this.renderPlaylists();
+            this.closeModal();
+        });
+
+        document.getElementById('modal-overlay').addEventListener('click', (e) => {
+            if (e.target.id === 'modal-overlay') {
+                this.closeModal();
+            }
+        });
+
+        document.querySelector('.btn-close').addEventListener('click', () => {
+            this.closeModal();
+        });
+    }
+
+    closeModal() {
+        const overlay = document.getElementById('modal-overlay');
+        if (overlay) overlay.remove();
+    }
+
+    // 播放歌单
+    playPlaylist(name, shuffle = false) {
+        const playlist = this.playlists[name];
+        if (!playlist || playlist.songs.length === 0) {
+            alert('歌单为空');
+            return;
+        }
+
+        // 创建新播放列表
+        this.playlist = [];
+        playlist.songs.forEach(songIndex => {
+            const song = this.musicLibrary[songIndex];
+            if (song) {
+                this.playlist.push({
+                    name: song.name,
+                    url: song.url,
+                    artist: song.artist,
+                    album: song.album,
+                    genre: song.genre,
+                    duration: null
+                });
+            }
+        });
+
+        if (shuffle) {
+            // 随机打乱
+            this.playlist.sort(() => Math.random() - 0.5);
+        }
+
+        this.renderPlaylist();
+        this.play(0);
+    }
+
+    // 渲染播放列表
     renderPlaylist() {
         this.elements.playlistElement.innerHTML = '';
 
@@ -347,11 +985,157 @@ class MusicPlayer {
             li.innerHTML = `
                 <span class="song-number">${index + 1}.</span>
                 <span class="song-name">${song.name}</span>
-                <span class="song-duration">--:--</span>
+                <span class="song-duration">${song.duration || '--:--'}</span>
             `;
 
             li.addEventListener('click', () => this.play(index));
             this.elements.playlistElement.appendChild(li);
         });
+    }
+
+    // 解析LRC歌词
+    parseLRC(lrcText) {
+        const lyrics = [];
+        const lines = lrcText.split('\n');
+
+        // LRC时间标签正则表达式: [mm:ss.xx]
+        const timeRegex = /\[(\d{2}):(\d{2})(\.\d{2,3})?\]/;
+
+        lines.forEach((line, index) => {
+            const match = line.match(timeRegex);
+            if (match) {
+                const minutes = parseInt(match[1]);
+                const seconds = parseInt(match[2]);
+                const milliseconds = match[3] ? parseFloat(match[3]) : 0;
+                const time = minutes * 60 + seconds + milliseconds;
+
+                // 获取歌词内容（去除时间标签）
+                const content = line.replace(timeRegex, '').trim();
+
+                if (content) {
+                    lyrics.push({
+                        time: time,
+                        content: content,
+                        index: index
+                    });
+                }
+            }
+        });
+
+        return lyrics;
+    }
+
+    // 加载歌词
+    async loadLyrics(songName) {
+        const lrcText = await this.fetchLrcFile(songName);
+        if (!lrcText) {
+            this.showNoLyrics();
+            return;
+        }
+
+        this.lyrics = this.parseLRC(lrcText);
+        this.showLyrics();
+    }
+
+    // 获取歌词文件
+    async fetchLrcFile(songName) {
+        // 尝试从歌词目录获取
+        if (this.elements.lyricsFolder && this.elements.lyricsFolder.value) {
+            try {
+                // 在实际应用中，这里需要与后端交互或使用浏览器API
+                // 由于浏览器安全限制，这里简化处理
+                console.log('尝试从歌词目录获取歌词:', songName);
+            } catch (err) {
+                console.error('获取歌词失败:', err);
+            }
+        }
+
+        // 尝试从当前播放目录获取
+        try {
+            // 获取歌曲URL的文件名（去除路径）
+            const songFile = this.playlist[this.currentIndex]?.url?.split('/').pop() || '';
+            const lrcFileName = songFile.replace(/\.[^.]+$/, '.lrc');
+
+            // 如果有歌词文件，加载它
+            // 这里可以使用 fetch 或其他方式获取
+            console.log('尝试加载歌词文件:', lrcFileName);
+
+            // 简化处理：如果本地有歌词文件，通过URL加载
+            // 实际应用中需要配置歌词文件路径
+        } catch (err) {
+            console.error('获取歌词失败:', err);
+        }
+
+        return null;
+    }
+
+    // 显示歌词
+    showLyrics() {
+        if (!this.lyricsContainer) return;
+
+        if (this.lyrics.length === 0) {
+            this.showNoLyrics();
+            return;
+        }
+
+        this.lyricsContainer.innerHTML = this.lyrics.map((lyric, index) => `
+            <p class="lyric-line" data-index="${index}">${lyric.content}</p>
+        `).join('');
+
+        this.currentLyricIndex = 0;
+    }
+
+    // 显示无歌词
+    showNoLyrics() {
+        if (!this.lyricsContainer) return;
+        this.lyricsContainer.innerHTML = '<p class="no-lyrics">暂无歌词</p>';
+        this.lyrics = [];
+        this.currentLyricIndex = 0;
+    }
+
+    // 更新歌词显示
+    updateLyrics() {
+        if (!this.lyrics.length || !this.lyricsContainer) return;
+
+        const currentTime = this.audio.currentTime;
+        let activeIndex = 0;
+
+        // 查找当前时间对应的歌词
+        for (let i = 0; i < this.lyrics.length; i++) {
+            if (currentTime >= this.lyrics[i].time) {
+                activeIndex = i;
+            } else {
+                break;
+            }
+        }
+
+        if (activeIndex !== this.currentLyricIndex) {
+            this.currentLyricIndex = activeIndex;
+
+            // 更新活跃歌词样式
+            const lines = this.lyricsContainer.querySelectorAll('.lyric-line');
+            lines.forEach((line, index) => {
+                if (index === this.currentLyricIndex) {
+                    line.classList.add('active');
+                    // 滚动到当前歌词
+                    line.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                } else {
+                    line.classList.remove('active');
+                }
+            });
+        }
+    }
+
+    // 加载LRC歌词文件（通过fetch）
+    async loadLrcFromUrl(url) {
+        try {
+            const response = await fetch(url);
+            const text = await response.text();
+            this.lyrics = this.parseLRC(text);
+            this.showLyrics();
+        } catch (err) {
+            console.error('加载LRC文件失败:', err);
+            this.showNoLyrics();
+        }
     }
 }

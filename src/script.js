@@ -8,19 +8,10 @@ document.addEventListener('DOMContentLoaded', function() {
     // 加载保存的配置
     window.player.loadConfig();
 
-    // 保存配置按钮事件
-    const saveConfigBtn = document.getElementById('save-config');
-    if (saveConfigBtn) {
-        saveConfigBtn.addEventListener('click', function() {
-            window.player.saveConfig();
-            alert('配置已保存');
-        });
-    }
-
     // 添加键盘快捷键支持
     document.addEventListener('keydown', function(e) {
         // 避免在输入框中触发快捷键
-        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') {
             return;
         }
 
@@ -72,11 +63,9 @@ document.addEventListener('DOMContentLoaded', function() {
         e.preventDefault();
         e.stopPropagation();
 
-        const files = e.dataTransfer.files;
+        const files = Array.from(e.dataTransfer.files);
         if (files.length > 0 && window.player) {
-            for (let i = 0; i < files.length; i++) {
-                window.player.addFile(files[i]);
-            }
+            window.player.addFilesToLibrary(files);
         }
     });
 
