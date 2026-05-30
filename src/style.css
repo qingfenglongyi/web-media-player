@@ -322,3 +322,35 @@ body {
         padding: 15px;
     }
 }
+
+/* 歌词显示区域 */
+.lyrics-container {
+    background: rgba(0, 0, 0, 0.2);
+    border-radius: 15px;
+    padding: 20px;
+    margin-top: 20px;
+}
+
+.lyrics-content {
+    min-height: 100px;
+    max-height: 200px;
+    overflow-y: auto;
+    font-size: 1.1rem;
+    line-height: 1.6;
+}
+
+.lyrics-content .lyric-line {
+    padding: 8px 0;
+    transition: all 0.3s ease;
+}
+
+.lyrics-content .lyric-line.active {
+    color: #ffd700;
+    font-weight: bold;
+}
+
+.no-lyrics {
+    text-align: center;
+    color: #ccc;
+    font-style: italic;
+}

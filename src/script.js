@@ -17,14 +17,6 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
-    // 扫描音乐按钮事件
-    const scanMusicBtn = document.getElementById('scan-music');
-    if (scanMusicBtn) {
-        scanMusicBtn.addEventListener('click', function() {
-            window.player.scanMusic();
-        });
-    }
-
     // 添加键盘快捷键支持
     document.addEventListener('keydown', function(e) {
         // 避免在输入框中触发快捷键
