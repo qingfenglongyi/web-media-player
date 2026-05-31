@@ -977,13 +977,31 @@ class MusicPlayer {
         }
 
         if (audioFiles.length > 0) {
-            // 保存新添加歌曲在musicLibrary中的起始索引
-            const startIndex = this.musicLibrary.length;
-            this.musicLibrary = [...this.musicLibrary, ...audioFiles];
+            // 检查重复文件名
+            const existingNames = new Set(this.musicLibrary.map(s => s.name.toLowerCase()));
+            const newFiles = [];
+            const duplicateNames = [];
 
-            alert(`成功添加 ${audioFiles.length} 首歌曲到本地歌曲库`);
-            this.renderMusicLibrary();
-            this.saveMusicLibrary().catch(err => console.error('保存失败:', err));
+            audioFiles.forEach(file => {
+                const fileNameLower = file.name.toLowerCase();
+                if (existingNames.has(fileNameLower)) {
+                    duplicateNames.push(file.name);
+                } else {
+                    newFiles.push(file);
+                    existingNames.add(fileNameLower);
+                }
+            });
+
+            // 只添加不重复的歌曲
+            this.musicLibrary = [...this.musicLibrary, ...newFiles];
+
+            if (newFiles.length > 0) {
+                alert(`成功添加 ${newFiles.length} 首歌曲到本地歌曲库` + (duplicateNames.length > 0 ? `\n跳过 ${duplicateNames.length} 首重复歌曲` : ''));
+                this.renderMusicLibrary();
+                this.saveMusicLibrary().catch(err => console.error('保存失败:', err));
+            } else if (duplicateNames.length > 0) {
+                alert(`所有 ${audioFiles.length} 首歌曲都已存在，未添加任何新歌曲`);
+            }
         } else {
             alert('没有找到音频文件');
         }
