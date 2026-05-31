@@ -140,6 +140,35 @@ class MusicPlayer {
         }
     }
 
+    // 计算文件的 SHA-256 哈希值
+    async calculateFileHash(file) {
+        // 检查 Web Crypto API 是否可用
+        if (!crypto || !crypto.subtle || typeof crypto.subtle.digest !== 'function') {
+            return null;
+        }
+
+        try {
+            const buffer = await file.arrayBuffer();
+            const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
+            const hashArray = Array.from(new Uint8Array(hashBuffer));
+            return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+        } catch (err) {
+            console.error('计算哈希失败:', err);
+            return null;
+        }
+    }
+
+    // 生成唯一标识：优先路径+文件名，没有路径则用哈希值+文件名
+    generateUniqueKey(song) {
+        if (song.relativePath && song.relativePath !== song.name) {
+            return `${song.relativePath}|${song.name}`.toLowerCase();
+        }
+        if (song.hash) {
+            return `${song.hash}|${song.name}`.toLowerCase();
+        }
+        return `${song.name}|${song.size}|${song.type}`.toLowerCase();
+    }
+
     // 保存本地歌曲库到localStorage
     saveMusicLibrary() {
         try {
@@ -169,34 +198,45 @@ class MusicPlayer {
     async saveMusicLibrary() {
         await this.initDB();
         return new Promise((resolve, reject) => {
-            const request = indexedDB.open(this.DB_NAME);
-            request.onsuccess = (event) => {
-                const db = event.target.result;
-                const transaction = db.transaction(['musicFiles'], 'readwrite');
-                const store = transaction.objectStore('musicFiles');
-                store.clear();
-                const promises = this.musicLibrary.map(song => {
-                    return new Promise((res, rej) => {
-                        const req = store.add({
-                            name: song.name,
-                            artist: song.artist,
-                            album: song.album,
-                            genre: song.genre,
-                            duration: song.duration,
-                            type: song.file?.type,
-                            file: song.file,
-                            lrcFile: song.lrcFile || null
+            // 先计算所有缺失的哈希值
+            Promise.all(this.musicLibrary.map(async song => {
+                if (!song.hash && song.file) {
+                    song.hash = await this.calculateFileHash(song.file);
+                }
+                return song;
+            })).then(songsWithHash => {
+                const request = indexedDB.open(this.DB_NAME);
+                request.onsuccess = (event) => {
+                    const db = event.target.result;
+                    const transaction = db.transaction(['musicFiles'], 'readwrite');
+                    const store = transaction.objectStore('musicFiles');
+
+                    const promises = songsWithHash.map(song => {
+                        return new Promise((res, rej) => {
+                            const req = store.add({
+                                name: song.name,
+                                relativePath: song.relativePath || song.name,
+                                artist: song.artist,
+                                album: song.album,
+                                genre: song.genre,
+                                duration: song.duration,
+                                type: song.file?.type,
+                                file: song.file,
+                                lrcFile: song.lrcFile || null,
+                                hash: song.hash
+                            });
+                            req.onsuccess = () => res();
+                            req.onerror = () => rej(req.error);
                         });
-                        req.onsuccess = () => res();
-                        req.onerror = () => rej(req.error);
                     });
-                });
-                Promise.all(promises).then(() => {
-                    console.log('本地歌曲库已保存到IndexedDB');
-                    resolve();
-                }).catch(reject);
-            };
-            request.onerror = () => reject(request.error);
+
+                    Promise.all(promises).then(() => {
+                        console.log('本地歌曲库已保存到IndexedDB');
+                        resolve();
+                    }).catch(reject);
+                };
+                request.onerror = () => reject(request.error);
+            }).catch(reject);
         });
     }
 
@@ -211,13 +251,29 @@ class MusicPlayer {
                 const store = transaction.objectStore('musicFiles');
                 const getAllRequest = store.getAll();
 
-                getAllRequest.onsuccess = () => {
+                getAllRequest.onsuccess = async () => {
                     const songs = getAllRequest.result;
                     if (songs && songs.length > 0) {
-                        this.musicLibrary = songs.map(song => ({
-                            ...song,
-                            url: URL.createObjectURL(song.file)
+                        // 计算缺失的哈希值
+                        const songsWithHash = await Promise.all(songs.map(async song => {
+                            try {
+                                // 如果没有哈希值，计算它
+                                if (!song.hash && song.file) {
+                                    song.hash = await this.calculateFileHash(song.file);
+                                }
+
+                                return {
+                                    ...song,
+                                    url: URL.createObjectURL(song.file)
+                                };
+                            } catch (err) {
+                                console.error('加载歌曲失败:', song.name, err);
+                                return null;
+                            }
                         }));
+
+                        this.musicLibrary = songsWithHash.filter(song => song !== null);
+
                         console.log(`已从IndexedDB加载 ${this.musicLibrary.length} 首歌曲`);
                     }
                     resolve();
@@ -912,10 +968,11 @@ class MusicPlayer {
 
         const input = document.createElement('input');
         input.type = 'file';
-        input.accept = '*/*';
+        input.webkitdirectory = true;  // 支持选择文件夹
         input.multiple = true;
+        input.accept = 'audio/*';
 
-        console.log('创建 input 元素');
+        console.log('创建 input 元素（支持选择文件夹）');
 
         input.addEventListener('change', (e) => {
             console.log('change 事件触发');
@@ -930,9 +987,9 @@ class MusicPlayer {
             console.log('音频文件:', audioFiles);
 
             if (audioFiles.length > 0) {
-                this.addFilesToLibrary(files);  // 传递所有文件，不只是音频文件
+                this.addFilesToLibrary(files);
             } else {
-                alert('没有找到音频文件，请选择音频文件后再试');
+                alert('没有找到音频文件，请选择包含音乐文件的文件夹后再试');
             }
         });
 
@@ -941,7 +998,7 @@ class MusicPlayer {
     }
 
     // 添加文件到本地歌曲库
-    addFilesToLibrary(files) {
+    async addFilesToLibrary(files) {
         const audioFiles = [];
         const lrcFiles = {};
 
@@ -965,6 +1022,7 @@ class MusicPlayer {
                 console.log('音频文件:', file.name, '-> baseName:', baseName, '-> lrcFile:', lrcFiles[baseName] ? '找到' : '未找到');
                 audioFiles.push({
                     name: file.name.replace(/\.[^.]+$/, ''),
+                    relativePath: file.webkitRelativePath || file.name,
                     url: url,
                     artist: '未知艺术家',
                     album: '未知专辑',
@@ -977,18 +1035,28 @@ class MusicPlayer {
         }
 
         if (audioFiles.length > 0) {
-            // 检查重复文件名
-            const existingNames = new Set(this.musicLibrary.map(s => s.name.toLowerCase()));
+            // 检查重复
+            const existingKeys = new Set(this.musicLibrary.map(s => this.generateUniqueKey(s)));
             const newFiles = [];
             const duplicateNames = [];
 
-            audioFiles.forEach(file => {
-                const fileNameLower = file.name.toLowerCase();
-                if (existingNames.has(fileNameLower)) {
+            // 异步计算哈希值（如果需要）
+            const filesWithHash = await Promise.all(audioFiles.map(async file => {
+                // 如果没有路径，计算哈希值
+                const hash = file.webkitRelativePath
+                    ? null
+                    : await this.calculateFileHash(file.file);
+
+                return { ...file, hash };
+            }));
+
+            filesWithHash.forEach(file => {
+                const key = this.generateUniqueKey(file);
+                if (existingKeys.has(key)) {
                     duplicateNames.push(file.name);
                 } else {
                     newFiles.push(file);
-                    existingNames.add(fileNameLower);
+                    existingKeys.add(key);
                 }
             });
 

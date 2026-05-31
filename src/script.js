@@ -2,6 +2,12 @@
 document.addEventListener('DOMContentLoaded', function() {
     console.log('音乐播放器已加载');
 
+    // 确保MusicPlayer类已定义
+    if (typeof MusicPlayer === 'undefined') {
+        console.error('MusicPlayer类未定义，请确保player.js先于script.js加载');
+        return;
+    }
+
     // 初始化播放器
     window.player = new MusicPlayer();
 
