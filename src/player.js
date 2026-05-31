@@ -20,16 +20,64 @@ class MusicPlayer {
         this.bindEvents();
         this.loadConfig();
         this.initLyricsDisplay();
+
+        // 等待所有数据加载完成后恢复播放状态
         this.loadMusicLibrary().then(() => {
             this.renderMusicLibrary();
-            this.renderPlaylists();
             return this.loadPlaylists();
         }).then(() => {
             this.renderPlaylists();
             return this.loadCurrentPlaylist();
         }).then(() => {
             this.renderPlaylist();
+            // 恢复播放状态
+            this.restoreLastPlayback();
         }).catch(err => console.error('加载失败:', err));
+    }
+
+    // 恢复上次播放状态
+    restoreLastPlayback() {
+        // 恢复上次播放的歌曲索引
+        const lastIndex = localStorage.getItem('lastPlayIndex');
+        if (lastIndex !== null && this.playlist.length > 0) {
+            const index = parseInt(lastIndex);
+            if (index >= 0 && index < this.playlist.length) {
+                this.currentIndex = index;
+                const song = this.playlist[index];
+                this.elements.songTitleDisplay.textContent = `${song.name} - ${song.artist || '未知艺术家'}`;
+                this.audio.src = song.url;
+                this.audio.load();
+                this.updatePlaylistHighlight();
+                // 加载歌词
+                this.loadLyrics(song.name);
+            }
+        }
+
+        // 恢复播放状态 - 如果上次在播放，尝试自动播放
+        const wasPlaying = localStorage.getItem('wasPlaying') === 'true';
+        if (wasPlaying && this.playlist.length > 0) {
+            // 先静音再播放，绕过浏览器自动播放限制
+            this.audio.muted = true;
+            this.audio.play().then(() => {
+                // 播放成功后取消静音
+                setTimeout(() => {
+                    this.audio.muted = false;
+                    this.isPlaying = true;
+                    this.elements.playBtn.textContent = '⏸';
+                    this.updateAlbumArtAnimation();
+                }, 100);
+            }).catch(() => {
+                // 播放失败，保持暂停状态
+                this.isPlaying = false;
+                this.elements.playBtn.textContent = '▶';
+            });
+        }
+    }
+
+    // 保存播放状态
+    savePlaybackState() {
+        localStorage.setItem('lastPlayIndex', this.currentIndex);
+        localStorage.setItem('wasPlaying', this.isPlaying);
     }
 
     // 统一的数据库初始化，确保所有存储都存在
@@ -385,12 +433,13 @@ class MusicPlayer {
             this.audio.pause();
             this.elements.playBtn.textContent = '▶';
         } else {
-            this.audio.play();
+            this.audio.play().catch(e => console.log('播放失败，可能需要用户交互'));
             this.elements.playBtn.textContent = '⏸';
         }
 
         this.isPlaying = !this.isPlaying;
         this.updateAlbumArtAnimation();
+        this.savePlaybackState();
     }
 
     play(index) {
@@ -406,6 +455,9 @@ class MusicPlayer {
 
         // 更新播放列表高亮
         this.updatePlaylistHighlight();
+
+        // 保存播放状态
+        this.savePlaybackState();
 
         // 自动播放
         if (this.isPlaying) {
@@ -1726,7 +1778,11 @@ class MusicPlayer {
 
     // 显示歌词
     showLyrics() {
-        if (!this.lyricsContainer) return;
+        console.log('showLyrics called, lyricsContainer:', this.lyricsContainer, 'lyrics length:', this.lyrics.length);
+        if (!this.lyricsContainer) {
+            console.log('lyricsContainer is null!');
+            return;
+        }
 
         if (this.lyrics.length === 0) {
             this.showNoLyrics();
@@ -1738,6 +1794,7 @@ class MusicPlayer {
         `).join('');
 
         this.currentLyricIndex = 0;
+        console.log('Lyrics rendered, container innerHTML:', this.lyricsContainer.innerHTML.substring(0, 100));
     }
 
     // 显示无歌词
