@@ -364,6 +364,7 @@ body {
     cursor: pointer;
     display: flex;
     align-items: center;
+    gap: 12px;
 }
 
 .playlist-item:hover, .library-song-item:hover {
@@ -380,6 +381,47 @@ body {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    font-weight: 500;
+}
+
+.library-song-item .song-info {
+    flex: 2;
+    min-width: 0;
+}
+
+.library-song-item .song-details {
+    display: flex;
+    gap: 8px;
+    font-size: 0.75rem;
+    margin-top: 4px;
+}
+
+.library-song-item .song-path {
+    color: rgba(255, 255, 255, 0.5);
+    max-width: 120px;
+}
+
+.library-song-item .song-artist,
+.library-song-item .song-album,
+.library-song-item .song-genre,
+.library-song-item .song-duration {
+    color: rgba(255, 255, 255, 0.7);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100px;
+}
+
+.library-song-item .song-artist:hover,
+.library-song-item .song-album:hover,
+.library-song-item .song-genre:hover,
+.library-song-item .song-duration:hover {
+    color: white;
+}
+
+.library-song-item .song-duration {
+    color: #4ade80;
+    font-family: monospace;
 }
 
 .btn-small {

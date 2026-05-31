@@ -158,6 +158,28 @@ class MusicPlayer {
         }
     }
 
+    // 获取音频文件的时长
+    async getAudioDuration(file) {
+        try {
+            const url = URL.createObjectURL(file);
+            return new Promise((resolve) => {
+                const audio = new Audio();
+                audio.addEventListener('loadedmetadata', () => {
+                    URL.revokeObjectURL(url);
+                    resolve(audio.duration);
+                });
+                audio.addEventListener('error', () => {
+                    URL.revokeObjectURL(url);
+                    resolve(null);
+                });
+                audio.src = url;
+            });
+        } catch (err) {
+            console.error('获取时长失败:', err);
+            return null;
+        }
+    }
+
     // 生成唯一标识：优先路径+文件名，没有路径则用哈希值+文件名
     generateUniqueKey(song) {
         if (song.relativePath && song.relativePath !== song.name) {
@@ -1035,22 +1057,29 @@ class MusicPlayer {
         }
 
         if (audioFiles.length > 0) {
+            // 异步计算哈希值和时长
+            const filesWithMeta = await Promise.all(audioFiles.map(async file => {
+                // 计算哈希值（如果需要）
+                const hash = file.webkitRelativePath
+                    ? null
+                    : await this.calculateFileHash(file.file);
+
+                // 获取时长
+                const duration = await this.getAudioDuration(file.file);
+
+                return {
+                    ...file,
+                    hash: hash,
+                    duration: duration
+                };
+            }));
+
             // 检查重复
             const existingKeys = new Set(this.musicLibrary.map(s => this.generateUniqueKey(s)));
             const newFiles = [];
             const duplicateNames = [];
 
-            // 异步计算哈希值（如果需要）
-            const filesWithHash = await Promise.all(audioFiles.map(async file => {
-                // 如果没有路径，计算哈希值
-                const hash = file.webkitRelativePath
-                    ? null
-                    : await this.calculateFileHash(file.file);
-
-                return { ...file, hash };
-            }));
-
-            filesWithHash.forEach(file => {
+            filesWithMeta.forEach(file => {
                 const key = this.generateUniqueKey(file);
                 if (existingKeys.has(key)) {
                     duplicateNames.push(file.name);
@@ -1230,14 +1259,35 @@ class MusicPlayer {
             return;
         }
 
-        const songItems = songs.map((song, index) => `
-            <div class="library-song-item" data-index="${index}">
-                <input type="checkbox" class="song-checkbox" data-index="${index}">
-                <span class="song-name">${song.name}</span>
-                <span class="song-artist">${song.artist}</span>
-                ${filterType !== 'all' ? `<span class="song-${filterType}">${song[filterType]}</span>` : ''}
-            </div>
-        `).join('');
+        const songItems = songs.map((song, index) => {
+            // 生成路径预览
+            let pathPreview = '';
+            if (song.relativePath && song.relativePath !== song.name) {
+                const pathParts = song.relativePath.split('/');
+                if (pathParts.length > 1) {
+                    pathPreview = pathParts.slice(-2).join('/');
+                } else {
+                    pathPreview = song.relativePath;
+                }
+            }
+
+            return `
+                <div class="library-song-item" data-index="${index}">
+                    <input type="checkbox" class="song-checkbox" data-index="${index}">
+                    <div class="song-info">
+                        <span class="song-name">${song.name}</span>
+                        <div class="song-details">
+                            ${pathPreview ? `<span class="song-path" title="路径：${song.relativePath}">${pathPreview}</span>` : ''}
+                            <span class="song-artist" title="艺术家：${song.artist}">${song.artist}</span>
+                            <span class="song-album" title="专辑：${song.album}">${song.album}</span>
+                            <span class="song-genre" title="流派：${song.genre}">${song.genre}</span>
+                            <span class="song-duration" title="时长：${song.duration ? this.formatTime(song.duration) : '加载中...'}">${song.duration ? this.formatTime(song.duration) : '加载中...'}</span>
+                        </div>
+                    </div>
+                    ${filterType !== 'all' ? `<span class="song-${filterType}">${song[filterType]}</span>` : ''}
+                </div>
+            `;
+        }).join('');
 
         container.innerHTML = songItems;
 
