@@ -929,29 +929,9 @@ class MusicPlayer {
             const startIndex = this.musicLibrary.length;
             this.musicLibrary = [...this.musicLibrary, ...audioFiles];
 
-            // 更新当前播放列表索引
-            for (let i = 0; i < audioFiles.length; i++) {
-                this.currentPlaylistIndices.push(startIndex + i);
-            }
-
             alert(`成功添加 ${audioFiles.length} 首歌曲到本地歌曲库`);
             this.renderMusicLibrary();
             this.saveMusicLibrary().catch(err => console.error('保存失败:', err));
-            this.saveCurrentPlaylist().catch(err => console.error('保存播放列表失败:', err));
-
-            // 如果是第一次添加歌曲，自动创建播放列表
-            if (this.playlist.length === 0) {
-                this.createPlaylist('默认播放列表');
-                this.playlist = audioFiles.map(s => ({
-                    name: s.name,
-                    url: s.url,
-                    artist: s.artist,
-                    album: s.album,
-                    genre: s.genre,
-                    duration: null
-                }));
-                this.renderPlaylist();
-            }
         } else {
             alert('没有找到音频文件');
         }
@@ -1007,25 +987,82 @@ class MusicPlayer {
 
         libraryContainer.innerHTML = `
             <div class="library-section">
-                <h3>🎵 本地歌曲库</h3>
-                <div class="library-stats">
-                    <span>共 ${this.musicLibrary.length} 首歌曲</span>
-                </div>
                 <div class="library-actions">
-                    <button id="add-to-playlist" class="btn-small">添加到播放列表</button>
-                    <button id="play-selected" class="btn-small">播放选中</button>
+                    <div class="action-group-left">
+                        <button id="select-all" class="btn-small">全选</button>
+                        <button id="deselect-all" class="btn-small">取消</button>
+                        <button id="invert-select" class="btn-small">反选</button>
+                    </div>
+                    <div class="action-group-right">
+                        <button id="add-to-playlist" class="btn-small">添加到播放列表</button>
+                        <button id="add-to-playlist-btn" class="btn-small">添加到歌单</button>
+                        <button id="scan-music" class="btn-small">🎵 扫描音乐</button>
+                    </div>
                 </div>
                 ${filters}
             </div>
             <div class="library-songs" id="library-songs"></div>
         `;
 
+        // 更新tab标签显示数量
+        const tabLibraryBtn = document.querySelector('.tab-btn[data-tab="library"]');
+        if (tabLibraryBtn) {
+            tabLibraryBtn.textContent = `歌曲库(${this.musicLibrary.length})`;
+        }
+
         // 绑定事件
         document.getElementById('library-search').addEventListener('input', (e) => {
             this.filterMusicLibrary(e.target.value);
         });
 
+        document.getElementById('select-all').addEventListener('click', () => {
+            this.selectAllSongs();
+        });
+
+        document.getElementById('deselect-all').addEventListener('click', () => {
+            this.deselectAllSongs();
+        });
+
+        document.getElementById('invert-select').addEventListener('click', () => {
+            this.invertSelectSongs();
+        });
+
+        document.getElementById('add-to-playlist').addEventListener('click', () => {
+            this.addSelectedToPlaylist();
+        });
+
+        document.getElementById('add-to-playlist-btn').addEventListener('click', () => {
+            this.openAddToLibraryPlaylistModal();
+        });
+
+        document.getElementById('scan-music').addEventListener('click', () => {
+            this.scanMusic();
+        });
+
         this.filterMusicLibrary('');
+    }
+
+    // 全选
+    selectAllSongs() {
+        const checkboxes = document.querySelectorAll('.library-songs .song-checkbox');
+        checkboxes.forEach(cb => cb.checked = true);
+    }
+
+    // 取消全选
+    deselectAllSongs() {
+        const checkboxes = document.querySelectorAll('.library-songs .song-checkbox');
+        checkboxes.forEach(cb => cb.checked = false);
+    }
+
+    // 反选
+    invertSelectSongs() {
+        const checkboxes = document.querySelectorAll('.library-songs .song-checkbox');
+        checkboxes.forEach(cb => cb.checked = !cb.checked);
+    }
+
+    // 清空选中状态
+    clearSongSelection() {
+        this.deselectAllSongs();
     }
 
     filterMusicLibrary(query) {
@@ -1127,6 +1164,81 @@ class MusicPlayer {
         alert(`已添加 ${indices.length} 首歌曲到播放列表`);
     }
 
+    // 添加选中的歌曲到播放列表
+    addSelectedToPlaylist() {
+        const checkboxes = document.querySelectorAll('.library-songs .song-checkbox:checked');
+        const indices = Array.from(checkboxes).map(cb => parseInt(cb.dataset.index));
+
+        if (indices.length === 0) {
+            alert('请先选择歌曲');
+            return;
+        }
+
+        // 更新currentPlaylistIndices
+        indices.forEach(index => {
+            if (!this.currentPlaylistIndices.includes(index)) {
+                this.currentPlaylistIndices.push(index);
+            }
+        });
+
+        this.addFromLibrary(indices);
+        this.saveCurrentPlaylist().catch(err => console.error('保存失败:', err));
+    }
+
+    // 打开添加到歌单的弹窗（从本地歌曲库）
+    openAddToLibraryPlaylistModal() {
+        const checkboxes = document.querySelectorAll('.library-songs .song-checkbox:checked');
+        const indices = Array.from(checkboxes).map(cb => parseInt(cb.dataset.index));
+
+        if (indices.length === 0) {
+            alert('请先选择歌曲');
+            return;
+        }
+
+        const playlistNames = Object.keys(this.playlists);
+        if (playlistNames.length === 0) {
+            alert('请先创建歌单');
+            return;
+        }
+
+        const html = `
+            <div class="modal-overlay" id="modal-overlay">
+                <div class="modal">
+                    <div class="modal-header">
+                        <h3>添加到歌单</h3>
+                        <button class="btn-close">×</button>
+                    </div>
+                    <div class="modal-body">
+                        <select id="target-playlist" class="form-select">
+                            ${playlistNames.map(n => `<option value="${n}">${n}</option>`).join('')}
+                        </select>
+                        <button id="confirm-add-to-playlist" class="btn-primary">添加</button>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        document.body.insertAdjacentHTML('beforeend', html);
+
+        document.querySelector('.btn-close').addEventListener('click', () => this.closeModal());
+        document.getElementById('modal-overlay').addEventListener('click', (e) => {
+            if (e.target.id === 'modal-overlay') this.closeModal();
+        });
+        document.getElementById('confirm-add-to-playlist').addEventListener('click', () => {
+            const targetPlaylist = document.getElementById('target-playlist').value;
+            indices.forEach(idx => {
+                if (!this.playlists[targetPlaylist].songs.includes(idx)) {
+                    this.playlists[targetPlaylist].songs.push(idx);
+                }
+            });
+            this.savePlaylists();
+            alert(`已添加 ${indices.length} 首歌曲到 "${targetPlaylist}"`);
+            this.closeModal();
+            this.renderPlaylists();
+            this.clearSongSelection();
+        });
+    }
+
     // 创建歌单
     createPlaylist(name) {
         if (!name.trim()) {
@@ -1185,6 +1297,13 @@ class MusicPlayer {
                 </div>
                 <div class="playlists-list" id="playlists-list"></div>
             </div>
+            <div class="playlist-detail hidden" id="playlist-detail">
+                <div class="playlist-detail-header">
+                    <button class="btn-back" id="btn-back">← 返回</button>
+                    <h3 id="detail-playlist-name"></h3>
+                </div>
+                <div class="playlist-songs" id="playlist-songs"></div>
+            </div>
         `;
 
         const playlistsList = document.getElementById('playlists-list');
@@ -1199,34 +1318,28 @@ class MusicPlayer {
             const playlistItem = document.createElement('div');
             playlistItem.className = 'playlist-item';
             playlistItem.innerHTML = `
-                <div class="playlist-info">
+                <div class="playlist-info playlist-name-btn" data-playlist="${name}">
                     <span class="playlist-name">${name}</span>
                     <span class="playlist-count">${playlist.songs.length} 首歌曲</span>
                 </div>
                 <div class="playlist-actions-mini">
                     <button class="btn-small btn-icon" data-playlist="${name}" data-action="play">▶</button>
                     <button class="btn-small btn-icon" data-playlist="${name}" data-action="play-shuffle">🔀</button>
-                    <button class="btn-small btn-icon" data-playlist="${name}" data-action="add">+</button>
-                    <button class="btn-small btn-icon" data-playlist="${name}" data-action="rename">✏️</button>
                     <button class="btn-small btn-icon" data-playlist="${name}" data-action="delete">🗑</button>
                 </div>
             `;
 
-            // 绑定事件
+            // 点击歌单名称查看详情
+            playlistItem.querySelector('.playlist-name-btn').addEventListener('click', () => {
+                this.showPlaylistDetail(name);
+            });
+
             playlistItem.querySelector('[data-action="play"]').addEventListener('click', () => {
                 this.playPlaylist(name);
             });
 
             playlistItem.querySelector('[data-action="play-shuffle"]').addEventListener('click', () => {
                 this.playPlaylist(name, true);
-            });
-
-            playlistItem.querySelector('[data-action="add"]').addEventListener('click', () => {
-                this.openAddToPlaylistModal(name);
-            });
-
-            playlistItem.querySelector('[data-action="rename"]').addEventListener('click', () => {
-                this.openRenamePlaylistModal(name);
             });
 
             playlistItem.querySelector('[data-action="delete"]').addEventListener('click', () => {
@@ -1242,6 +1355,100 @@ class MusicPlayer {
             this.createPlaylist(name);
             document.getElementById('new-playlist-name').value = '';
         });
+
+        // 返回按钮
+        document.getElementById('btn-back').addEventListener('click', () => {
+            this.hidePlaylistDetail();
+        });
+    }
+
+    // 显示歌单详情
+    showPlaylistDetail(name) {
+        const playlistsList = document.getElementById('playlists-list');
+        const playlistDetail = document.getElementById('playlist-detail');
+        const detailName = document.getElementById('detail-playlist-name');
+        const playlistSongs = document.getElementById('playlist-songs');
+
+        const playlist = this.playlists[name];
+        if (!playlist) return;
+
+        playlistsList.classList.add('hidden');
+        playlistDetail.classList.remove('hidden');
+        detailName.textContent = name;
+
+        playlistSongs.innerHTML = '';
+        if (playlist.songs.length === 0) {
+            playlistSongs.innerHTML = '<p class="no-results">歌单为空</p>';
+            return;
+        }
+
+        playlist.songs.forEach((songIndex, idx) => {
+            const song = this.musicLibrary[songIndex];
+            if (!song) return;
+
+            const songItem = document.createElement('div');
+            songItem.className = 'playlist-song-item';
+            songItem.innerHTML = `
+                <span class="song-name">${song.name}</span>
+                <span class="song-artist">${song.artist}</span>
+                <button class="btn-delete-song" data-index="${idx}" title="删除">×</button>
+            `;
+
+            songItem.querySelector('.btn-delete-song').addEventListener('click', () => {
+                this.removeSongFromPlaylist(name, idx);
+            });
+
+            songItem.addEventListener('click', () => {
+                this.playPlaylistSong(name, idx);
+            });
+
+            playlistSongs.appendChild(songItem);
+        });
+    }
+
+    // 隐藏歌单详情
+    hidePlaylistDetail() {
+        const playlistsList = document.getElementById('playlists-list');
+        const playlistDetail = document.getElementById('playlist-detail');
+        playlistsList.classList.remove('hidden');
+        playlistDetail.classList.add('hidden');
+    }
+
+    // 从歌单中删除歌曲
+    removeSongFromPlaylist(playlistName, songIndex) {
+        const playlist = this.playlists[playlistName];
+        if (!playlist) return;
+
+        playlist.songs.splice(songIndex, 1);
+        this.savePlaylists();
+        this.showPlaylistDetail(playlistName); // 刷新显示
+    }
+
+    // 播放歌单中的指定歌曲
+    playPlaylistSong(playlistName, songIndex) {
+        const playlist = this.playlists[playlistName];
+        if (!playlist || !playlist.songs[songIndex]) return;
+
+        this.playlist = [];
+        this.currentPlaylistIndices = [];
+
+        playlist.songs.forEach(songIndex => {
+            const song = this.musicLibrary[songIndex];
+            if (song) {
+                this.playlist.push({
+                    name: song.name,
+                    url: song.url,
+                    artist: song.artist,
+                    album: song.album,
+                    genre: song.genre,
+                    duration: null
+                });
+                this.currentPlaylistIndices.push(songIndex);
+            }
+        });
+
+        this.renderPlaylist();
+        this.play(songIndex);
     }
 
     // 从歌单添加歌曲
