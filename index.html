@@ -2,68 +2,58 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>本地音乐播放器</title>
     <link rel="stylesheet" href="src/style.css">
 </head>
 <body>
     <div class="player-container">
-        <!-- 菜单按钮 -->
-        <button id="menu-btn" class="menu-btn">☰</button>
-
+        <!-- 标题区 -->
         <div class="player-header">
-            <h1>🎵 本地音乐播放器</h1>
+            <span class="song-title-display">未选择歌曲 - </span>
         </div>
 
-        <div class="player-main">
-            <!-- 专辑封面显示区域 -->
-            <div class="album-art">
-                <div class="album-placeholder">
+        <!-- 信息区 - 转盘或歌词 -->
+        <div class="player-main" id="player-main">
+            <div class="album-art" id="album-art">
+                <div class="album-placeholder" id="album-placeholder">
                     <span>🎵</span>
                 </div>
             </div>
-
-            <!-- 歌曲信息显示 -->
-            <div class="song-info">
-                <h2 class="song-title">未选择歌曲</h2>
-                <p class="song-artist">-</p>
-            </div>
-
-            <!-- 进度条 -->
-            <div class="progress-container">
-                <div class="progress-time">
-                    <span class="current-time">00:00</span>
-                    <div class="progress-bar">
-                        <div class="progress-filled"></div>
-                    </div>
-                    <span class="duration">00:00</span>
-                </div>
-            </div>
-
-            <!-- 控制按钮 -->
-            <div class="player-controls">
-                <button class="btn mode-btn" title="播放模式">🔁</button>
-                <button class="btn prev-btn" title="上一曲">⏮</button>
-                <button class="btn play-btn" title="播放/暂停">▶</button>
-                <button class="btn next-btn" title="下一曲">⏭</button>
-                <button class="btn toggle-panels-btn" title="切换列表面板">📋</button>
-                <button class="btn volume-btn" title="音量">🔊</button>
-                <input type="range" class="volume-slider" min="0" max="1" step="0.01" value="1">
-            </div>
-
-            <!-- 歌词显示区域 -->
-            <div class="lyrics-container">
-                <h3>歌词</h3>
-                <div class="lyrics-content" id="lyrics-content">
+            <div class="lyrics-area hidden" id="lyrics-area">
+                <div class="lyrics-content" id="lyrics-area-content">
                     <p class="no-lyrics">暂无歌词</p>
                 </div>
             </div>
         </div>
 
-        <!-- 下拉菜单 -->
-        <div class="menu-dropdown hidden" id="menu-dropdown">
+        <!-- 进度条 -->
+        <div class="progress-container">
+            <div class="progress-time">
+                <span class="current-time">00:00</span>
+                <div class="progress-bar">
+                    <div class="progress-filled"></div>
+                </div>
+                <span class="duration">00:00</span>
+            </div>
+        </div>
+
+        <!-- 控制区 -->
+        <div class="player-controls">
+            <button class="btn mode-btn" title="播放模式">🔁</button>
+            <button class="btn prev-btn" title="上一曲">⏮</button>
+            <button class="btn play-btn" title="播放/暂停">▶</button>
+            <button class="btn next-btn" title="下一曲">⏭</button>
+            <button class="btn toggle-panels-btn" title="列表面板">📋</button>
+            <input type="range" class="volume-slider" min="0" max="1" step="0.01" value="1">
         </div>
     </div>
+
+    <!-- 菜单按钮 -->
+    <button id="menu-btn" class="menu-btn">☰</button>
+
+    <!-- 下拉菜单 -->
+    <div class="menu-dropdown hidden" id="menu-dropdown"></div>
 
     <!-- 隐藏面板 -->
     <div class="panels-container hidden" id="panels-container">
@@ -71,32 +61,28 @@
         <div class="panels-content">
             <div class="tabs">
                 <button class="tab-btn active" data-tab="playlist">播放列表</button>
-                <button class="tab-btn" data-tab="playlists">歌单列表</button>
-                <button class="tab-btn" data-tab="library">本地歌曲库</button>
+                <button class="tab-btn" data-tab="playlists">歌单</button>
+                <button class="tab-btn" data-tab="library">歌曲库</button>
             </div>
-
-            <div class="tab-content" id="tab-playlist">
+            <div class="tab-content active" id="tab-playlist">
                 <div class="playlist-actions">
                     <button id="clear-playlist" class="btn-small">清空</button>
                 </div>
                 <ul class="playlist" id="playlist"></ul>
             </div>
-
             <div class="tab-content" id="tab-playlists">
-                <div class="playlists-container" id="playlists-container"></div>
+                <div id="playlists-container"></div>
             </div>
-
             <div class="tab-content" id="tab-library">
                 <div class="library-actions">
                     <button id="scan-music" class="btn-small">🎵 扫描音乐</button>
                 </div>
-                <div class="library-container" id="library-container"></div>
+                <div id="library-container"></div>
             </div>
         </div>
     </div>
 
     <audio id="audio-element"></audio>
-
     <script src="src/player.js"></script>
     <script src="src/script.js"></script>
 </body>

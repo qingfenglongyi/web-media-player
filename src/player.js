@@ -14,6 +14,7 @@ class MusicPlayer {
         this.DB_NAME = 'MusicPlayerDB';
         this.DB_VERSION = 11;
         this.STORES = ['musicFiles', 'playlists', 'currentPlaylist'];
+        this.lyricsFolderHandle = null;
 
         this.initElements();
         this.bindEvents();
@@ -76,7 +77,7 @@ class MusicPlayer {
     initLyricsDisplay() {
         this.lyrics = [];
         this.currentLyricIndex = 0;
-        this.lyricsContainer = document.getElementById('lyrics-content');
+        this.lyricsContainer = document.getElementById('lyrics-area-content');
 
         // 音频时间更新时更新歌词
         this.audio.addEventListener('timeupdate', () => {
@@ -135,7 +136,8 @@ class MusicPlayer {
                             genre: song.genre,
                             duration: song.duration,
                             type: song.file?.type,
-                            file: song.file
+                            file: song.file,
+                            lrcFile: song.lrcFile || null
                         });
                         req.onsuccess = () => res();
                         req.onerror = () => rej(req.error);
@@ -297,17 +299,13 @@ class MusicPlayer {
             prevBtn: document.querySelector('.prev-btn'),
             nextBtn: document.querySelector('.next-btn'),
             modeBtn: document.querySelector('.mode-btn'),
-            volumeBtn: document.querySelector('.volume-btn'),
             volumeSlider: document.querySelector('.volume-slider'),
             progressBar: document.querySelector('.progress-bar'),
             progressFilled: document.querySelector('.progress-filled'),
             currentTime: document.querySelector('.current-time'),
             duration: document.querySelector('.duration'),
-            songTitle: document.querySelector('.song-title'),
-            songArtist: document.querySelector('.song-artist'),
+            songTitleDisplay: document.querySelector('.song-title-display'),
             playlistElement: document.getElementById('playlist'),
-            musicFolder: document.getElementById('music-folder'),
-            lyricsFolder: document.getElementById('lyrics-folder'),
             scanMusicBtn: document.getElementById('scan-music'),
             menuBtn: document.getElementById('menu-btn'),
             menuDropdown: document.getElementById('menu-dropdown'),
@@ -318,6 +316,9 @@ class MusicPlayer {
             tabPlaylistBtn: document.querySelector('.tab-btn[data-tab="playlist"]'),
             tabPlaylistsBtn: document.querySelector('.tab-btn[data-tab="playlists"]'),
             tabLibraryBtn: document.querySelector('.tab-btn[data-tab="library"]'),
+            albumArt: document.getElementById('album-art'),
+            albumPlaceholder: document.getElementById('album-placeholder'),
+            lyricsArea: document.getElementById('lyrics-area'),
         };
     }
 
@@ -356,6 +357,14 @@ class MusicPlayer {
             this.elements.tabLibraryBtn.addEventListener('click', () => this.showTab('library'));
         }
 
+        // 专辑封面/歌词切换
+        if (this.elements.albumArt) {
+            this.elements.albumArt.addEventListener('click', () => this.toggleAlbumLyrics());
+        }
+        if (this.elements.lyricsArea) {
+            this.elements.lyricsArea.addEventListener('click', () => this.toggleAlbumLyrics());
+        }
+
         // 音频事件
         this.audio.addEventListener('loadedmetadata', () => this.updateDuration());
         this.audio.addEventListener('timeupdate', () => this.updateProgress());
@@ -392,9 +401,8 @@ class MusicPlayer {
         this.audio.src = song.url;
         this.audio.load();
 
-        // 更新UI
-        this.elements.songTitle.textContent = song.name;
-        this.elements.songArtist.textContent = song.artist || '未知艺术家';
+        // 更新UI - 标题栏显示歌曲名和艺术家
+        this.elements.songTitleDisplay.textContent = `${song.name} - ${song.artist || '未知艺术家'}`;
 
         // 更新播放列表高亮
         this.updatePlaylistHighlight();
@@ -403,6 +411,9 @@ class MusicPlayer {
         if (this.isPlaying) {
             this.audio.play();
         }
+
+        // 自动加载歌词
+        this.loadLyrics(song.name);
     }
 
     prev() {
@@ -508,6 +519,37 @@ class MusicPlayer {
         }
     }
 
+    // 切换专辑封面和歌词显示
+    toggleAlbumLyrics() {
+        const albumArt = this.elements.albumArt;
+        const lyricsArea = this.elements.lyricsArea;
+        if (albumArt && lyricsArea) {
+            albumArt.classList.toggle('hidden');
+            lyricsArea.classList.toggle('hidden');
+
+            // 切换到歌词视图时，确保当前歌词可见
+            if (!lyricsArea.classList.contains('hidden')) {
+                const activeLine = this.lyricsContainer?.querySelector('.lyric-line.active');
+                if (activeLine) {
+                    setTimeout(() => {
+                        this.scrollToActiveLyric();
+                    }, 100);
+                }
+            }
+        }
+    }
+
+    // 滚动到当前歌词（居中）
+    scrollToActiveLyric() {
+        const lyricsArea = this.elements.lyricsArea;
+        if (!this.lyricsContainer || !lyricsArea) return;
+        const activeLine = this.lyricsContainer.querySelector('.lyric-line.active');
+        if (activeLine) {
+            const offset = activeLine.offsetTop - lyricsArea.clientHeight / 2 + activeLine.clientHeight / 2;
+            lyricsArea.scrollTop = offset;
+        }
+    }
+
     handleEnded() {
         if (this.playMode === 'single') {
             this.audio.currentTime = 0;
@@ -533,6 +575,9 @@ class MusicPlayer {
             this.elements.menuBtn.addEventListener('click', () => this.toggleMenu());
         }
 
+        // 初始化菜单内容
+        this.initMenuContent();
+
         // 点击页面其他地方关闭菜单
         document.addEventListener('click', (e) => {
             const dropdown = this.elements.menuDropdown;
@@ -541,6 +586,33 @@ class MusicPlayer {
                 dropdown.classList.add('hidden');
             }
         });
+    }
+
+    initMenuContent() {
+        const dropdown = this.elements.menuDropdown;
+        if (!dropdown) return;
+
+        dropdown.innerHTML = `
+            <button class="menu-item" id="menu-select-lyrics-folder">选择歌词文件夹</button>
+        `;
+
+        document.getElementById('menu-select-lyrics-folder').addEventListener('click', () => {
+            this.selectLyricsFolder();
+        });
+    }
+
+    async selectLyricsFolder() {
+        try {
+            const dirHandle = await window.showDirectoryPicker();
+            this.lyricsFolderHandle = dirHandle;
+            localStorage.setItem('lyricsFolderName', dirHandle.name);
+            alert(`歌词文件夹已设置为: ${dirHandle.name}`);
+            this.elements.menuDropdown.classList.add('hidden');
+        } catch (err) {
+            if (err.name !== 'AbortError') {
+                console.error('选择歌词文件夹失败:', err);
+            }
+        }
     }
 
     // 切换面板显示/隐藏
@@ -806,7 +878,7 @@ class MusicPlayer {
             console.log('音频文件:', audioFiles);
 
             if (audioFiles.length > 0) {
-                this.addFilesToLibrary(audioFiles);
+                this.addFilesToLibrary(files);  // 传递所有文件，不只是音频文件
             } else {
                 alert('没有找到音频文件，请选择音频文件后再试');
             }
@@ -819,12 +891,26 @@ class MusicPlayer {
     // 添加文件到本地歌曲库
     addFilesToLibrary(files) {
         const audioFiles = [];
+        const lrcFiles = {};
 
+        // 先收集所有lrc文件
+        for (const file of files) {
+            if (file.name.match(/\.lrc$/i)) {
+                const key = file.name.replace(/\.lrc$/i, '').toLowerCase();
+                lrcFiles[key] = file;
+                console.log('找到lrc文件:', file.name, '-> key:', key);
+            }
+        }
+        console.log('所有lrc文件keys:', Object.keys(lrcFiles));
+
+        // 过滤音频文件并匹配lrc
         for (const file of files) {
             const isAudioType = file.type.startsWith('audio/');
             const isAudioByExt = file.name.match(/\.(mp3|wav|ogg|m4a|flac|aac)$/i);
             if (isAudioType || isAudioByExt) {
                 const url = URL.createObjectURL(file);
+                const baseName = file.name.replace(/\.[^.]+$/, '').toLowerCase();
+                console.log('音频文件:', file.name, '-> baseName:', baseName, '-> lrcFile:', lrcFiles[baseName] ? '找到' : '未找到');
                 audioFiles.push({
                     name: file.name.replace(/\.[^.]+$/, ''),
                     url: url,
@@ -832,7 +918,8 @@ class MusicPlayer {
                     album: '未知专辑',
                     genre: '未知流派',
                     duration: null,
-                    file: file
+                    file: file,
+                    lrcFile: lrcFiles[baseName] || null  // 关联的lrc文件
                 });
             }
         }
@@ -1397,31 +1484,34 @@ class MusicPlayer {
 
     // 获取歌词文件
     async fetchLrcFile(songName) {
-        // 尝试从歌词目录获取
-        if (this.elements.lyricsFolder && this.elements.lyricsFolder.value) {
-            try {
-                // 在实际应用中，这里需要与后端交互或使用浏览器API
-                // 由于浏览器安全限制，这里简化处理
-                console.log('尝试从歌词目录获取歌词:', songName);
-            } catch (err) {
-                console.error('获取歌词失败:', err);
+        // 1. 先尝试从当前歌曲关联的lrc文件获取
+        const currentSong = this.playlist[this.currentIndex];
+        if (currentSong) {
+            const songInLibrary = this.musicLibrary.find(s =>
+                s.name === currentSong.name && s.url === currentSong.url
+            );
+            if (songInLibrary && songInLibrary.lrcFile) {
+                try {
+                    const buffer = await songInLibrary.lrcFile.arrayBuffer();
+                    const bytes = new Uint8Array(buffer);
+                    console.log('LRC文件前20字节:', Array.from(bytes.slice(0, 20)));
+
+                    // 检查BOM
+                    if (bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
+                        // UTF-8 BOM
+                        const text = new TextDecoder('utf-8').decode(buffer.slice(3));
+                        console.log('使用UTF-8 BOM解码');
+                        return text;
+                    }
+
+                    // 尝试GBK解码
+                    const text = new TextDecoder('gbk').decode(buffer);
+                    console.log('解码后前50字符:', text.slice(0, 50));
+                    return text;
+                } catch (err) {
+                    console.error('读取lrc文件失败:', err);
+                }
             }
-        }
-
-        // 尝试从当前播放目录获取
-        try {
-            // 获取歌曲URL的文件名（去除路径）
-            const songFile = this.playlist[this.currentIndex]?.url?.split('/').pop() || '';
-            const lrcFileName = songFile.replace(/\.[^.]+$/, '.lrc');
-
-            // 如果有歌词文件，加载它
-            // 这里可以使用 fetch 或其他方式获取
-            console.log('尝试加载歌词文件:', lrcFileName);
-
-            // 简化处理：如果本地有歌词文件，通过URL加载
-            // 实际应用中需要配置歌词文件路径
-        } catch (err) {
-            console.error('获取歌词失败:', err);
         }
 
         return null;
@@ -1437,7 +1527,7 @@ class MusicPlayer {
         }
 
         this.lyricsContainer.innerHTML = this.lyrics.map((lyric, index) => `
-            <p class="lyric-line" data-index="${index}">${lyric.content}</p>
+            <p class="lyric-line${index === 0 ? ' active' : ''}" data-index="${index}">${lyric.content}</p>
         `).join('');
 
         this.currentLyricIndex = 0;
@@ -1475,8 +1565,8 @@ class MusicPlayer {
             lines.forEach((line, index) => {
                 if (index === this.currentLyricIndex) {
                     line.classList.add('active');
-                    // 滚动到当前歌词
-                    line.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    // 滚动到当前歌词（居顶）
+                    this.scrollToActiveLyric();
                 } else {
                     line.classList.remove('active');
                 }

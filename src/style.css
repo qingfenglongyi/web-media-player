@@ -9,54 +9,88 @@
     display: none !important;
 }
 
+body, html {
+    height: 100%;
+    overflow: hidden;
+}
+
 body {
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
     background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    min-height: 100vh;
     color: #fff;
 }
 
 /* 播放器容器 */
 .player-container {
-    max-width: 800px;
-    margin: 0 auto;
-    padding: 20px;
+    width: calc(100vw - 20px);
+    height: calc(100vh - 20px);
+    margin: 10px;
+    padding: 15px;
     background: rgba(255, 255, 255, 0.1);
     backdrop-filter: blur(10px);
     border-radius: 20px;
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
-    margin-top: 50px;
-}
-
-.player-header {
-    text-align: center;
-    margin-bottom: 30px;
-}
-
-.player-header h1 {
-    font-size: 2.5rem;
-    background: linear-gradient(to right, #fff, #ffd700);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-}
-
-/* 专辑封面 */
-.album-art {
     display: flex;
+    flex-direction: column;
+    gap: 20px;
+    overflow: hidden;
+    margin-bottom:20px;
+}
+
+/* 标题区 */
+.player-header {
+    height: 50px;
+    display: flex;
+    align-items: center;
     justify-content: center;
-    margin-bottom: 20px;
+    margin-top: 10px;
+}
+
+.song-title-display {
+    font-size: 1.2rem;
+    color: rgba(255, 255, 255, 0.9);
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* 信息区 - 转盘或歌词 */
+.player-main {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+    overflow: hidden;
+}
+
+/* 转盘 */
+.album-art {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+.album-display {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
 .album-placeholder {
-    width: 200px;
-    height: 200px;
+    width: min(70vh - 100px, 70vw - 40px);
+    aspect-ratio: 1;
     background: rgba(255, 255, 255, 0.2);
     border-radius: 50%;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 4rem;
+    font-size: min(15vw, 12vh);
     animation: rotate 20s linear infinite;
     animation-play-state: paused;
 }
@@ -65,42 +99,71 @@ body {
     animation-play-state: running;
 }
 
+.album-placeholder.hidden {
+    display: none !important;
+}
+
+.album-display.hidden {
+    display: none !important;
+}
+
 @keyframes rotate {
     from { transform: rotate(0deg); }
     to { transform: rotate(360deg); }
 }
 
-/* 歌曲信息 */
-.song-info {
+/* 歌词区域 */
+.lyrics-area {
+    width: 100%;
+    height: 100%;
+    overflow-y: auto;
+    background: rgba(0, 0, 0, 0.4);
+    border-radius: 15px;
+    padding: 15px;
+    box-sizing: border-box;
+    cursor: pointer;
+}
+
+.lyrics-area::-webkit-scrollbar {
+    display: none;
+}
+
+.lyrics-area.hidden {
+    display: none !important;
+}
+
+.lyrics-area .lyrics-content {
     text-align: center;
-    margin-bottom: 20px;
 }
 
-.song-title {
-    font-size: 1.5rem;
-    margin-bottom: 5px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+.lyrics-area .lyric-line {
+    padding: 6px 0;
+    transition: all 0.3s ease;
+    color: rgba(255, 255, 255, 0.5);
+    font-size: 1rem;
 }
 
-.song-artist {
-    font-size: 1.1rem;
-    color: #ddd;
+.lyrics-area .lyric-line.active {
+    color: #ffd700;
+    font-size: 1.2rem;
+    font-weight: bold;
 }
 
 /* 进度条 */
 .progress-container {
-    margin-bottom: 20px;
+    height: 20px;
+    display: flex;
+    align-items: center;
 }
 
 .progress-time {
     display: flex;
     align-items: center;
+    width: 100%;
 }
 
 .progress-time span {
-    font-size: 0.9rem;
+    font-size: 0.8rem;
     width: 40px;
     text-align: center;
     color: #ddd;
@@ -113,7 +176,6 @@ body {
     border-radius: 3px;
     margin: 0 10px;
     cursor: pointer;
-    position: relative;
 }
 
 .progress-filled {
@@ -124,23 +186,24 @@ body {
     transition: width 0.1s linear;
 }
 
-/* 控制按钮 */
+/* 控制区 */
 .player-controls {
+    height: 40px;
     display: flex;
     justify-content: center;
     align-items: center;
-    margin-bottom: 30px;
+    gap: 5px;
+    margin-bottom:20px;
 }
 
 .btn {
     background: rgba(255, 255, 255, 0.2);
     border: none;
     color: white;
-    font-size: 1.2rem;
-    width: 50px;
-    height: 50px;
+    font-size: 1rem;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
-    margin: 0 10px;
     cursor: pointer;
     transition: all 0.3s ease;
     display: flex;
@@ -150,154 +213,15 @@ body {
 
 .btn:hover {
     background: rgba(255, 255, 255, 0.3);
-    transform: scale(1.1);
-}
-
-.btn:active {
-    transform: scale(0.95);
 }
 
 .play-btn {
-    width: 60px;
-    height: 60px;
-    font-size: 1.5rem;
+    font-size: 1.2rem;
 }
 
 .volume-slider {
-    width: 0;
-    transition: width 0.3s ease;
-    opacity: 0;
-}
-
-.volume-btn:hover + .volume-slider,
-.volume-slider:hover {
-    width: 100px;
-    opacity: 1;
+    width: 80px;
     margin-left: 10px;
-}
-
-/* 播放列表 */
-.playlist-container {
-    margin-top: 20px;
-    background: rgba(0, 0, 0, 0.2);
-    border-radius: 15px;
-    padding: 20px;
-}
-
-.playlist-container h3 {
-    text-align: center;
-    margin-bottom: 15px;
-    font-size: 1.3rem;
-}
-
-.playlist-area {
-    max-height: 300px;
-    overflow-y: auto;
-}
-
-.playlist {
-    list-style: none;
-}
-
-.playlist-item {
-    padding: 12px 15px;
-    background: rgba(255, 255, 255, 0.1);
-    border-radius: 8px;
-    margin-bottom: 8px;
-    cursor: pointer;
-    transition: all 0.3s ease;
-    display: flex;
-    align-items: center;
-}
-
-.playlist-item:hover {
-    background: rgba(255, 255, 255, 0.2);
-}
-
-.playlist-item.playing {
-    background: rgba(102, 126, 234, 0.3);
-    color: #ffd700;
-}
-
-.playlist-item .song-number {
-    margin-right: 10px;
-    font-weight: bold;
-}
-
-.playlist-item .song-name {
-    flex: 1;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.playlist-item .song-duration {
-    margin-left: 10px;
-    font-size: 0.9rem;
-    color: #ddd;
-}
-
-/* 响应式设计 */
-@media (max-width: 768px) {
-    .player-container {
-        margin: 20px;
-        padding: 15px;
-        margin-top: 20px;
-    }
-
-    .album-placeholder {
-        width: 150px;
-        height: 150px;
-    }
-
-    .player-header h1 {
-        font-size: 2rem;
-    }
-
-    .btn {
-        width: 40px;
-        height: 40px;
-        font-size: 1rem;
-        margin: 0 5px;
-    }
-
-    .play-btn {
-        width: 50px;
-        height: 50px;
-        font-size: 1.2rem;
-    }
-}
-
-/* 歌词显示区域 */
-.lyrics-container {
-    background: rgba(0, 0, 0, 0.2);
-    border-radius: 15px;
-    padding: 20px;
-    margin-top: 20px;
-}
-
-.lyrics-content {
-    min-height: 100px;
-    max-height: 200px;
-    overflow-y: auto;
-    font-size: 1.1rem;
-    line-height: 1.6;
-}
-
-.lyrics-content .lyric-line {
-    padding: 8px 0;
-    transition: all 0.3s ease;
-}
-
-.lyrics-content .lyric-line.active {
-    color: #ffd700;
-    font-weight: bold;
-}
-
-.no-lyrics {
-    text-align: center;
-    color: #ccc;
-    font-style: italic;
 }
 
 /* 菜单按钮 */
@@ -308,9 +232,9 @@ body {
     background: rgba(255, 255, 255, 0.2);
     border: none;
     color: white;
-    font-size: 1.5rem;
-    width: 50px;
-    height: 50px;
+    font-size: 1.2rem;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
     cursor: pointer;
     z-index: 100;
@@ -327,7 +251,7 @@ body {
     right: 20px;
     background: rgba(30, 30, 30, 0.95);
     border-radius: 10px;
-    min-width: 200px;
+    min-width: 180px;
     box-shadow: 0 5px 20px rgba(0, 0, 0, 0.5);
     z-index: 100;
 }
@@ -341,19 +265,10 @@ body {
     color: white;
     text-align: left;
     cursor: pointer;
-    transition: background 0.3s;
 }
 
 .menu-item:hover {
     background: rgba(255, 255, 255, 0.1);
-}
-
-/* 切换列表面板按钮 */
-.toggle-panels-btn {
-    width: 45px;
-    height: 45px;
-    margin: 0 5px;
-    font-size: 1.1rem;
 }
 
 /* 隐藏面板容器 */
@@ -364,14 +279,11 @@ body {
     width: 100%;
     height: 100%;
     z-index: 1000;
-    max-width: none;
-    margin: 0;
-    border-radius: 0;
+    background: rgba(0, 0, 0, 0.8);
     display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
-    background: rgba(0, 0, 0, 0.8);
 }
 
 .panels-container.hidden {
@@ -398,11 +310,10 @@ body {
     border: none;
     color: white;
     font-size: 1.5rem;
-    width: 50px;
-    height: 50px;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
     cursor: pointer;
-    z-index: 1001;
 }
 
 .panels-close:hover {
@@ -413,7 +324,7 @@ body {
 .tabs {
     display: flex;
     gap: 5px;
-    margin-bottom: 20px;
+    margin-bottom: 15px;
 }
 
 .tab-btn {
@@ -424,61 +335,38 @@ body {
     background: rgba(255, 255, 255, 0.2);
     color: white;
     cursor: pointer;
-    transition: all 0.3s;
-}
-
-.tab-btn:hover {
-    background: rgba(255, 255, 255, 0.3);
 }
 
 .tab-btn.active {
     background: rgba(102, 126, 234, 0.5);
 }
 
-/* Tab内容 */
 .tab-content {
     display: none;
+    max-height: 50vh;
+    overflow-y: auto;
 }
 
 .tab-content.active {
     display: block;
 }
 
-/* 修改列表容器样式 */
-.playlist-container {
-    margin-top: 20px;
-    background: rgba(0, 0, 0, 0.2);
-    border-radius: 15px;
-    padding: 20px;
-}
-
-.playlist-container h3 {
-    text-align: center;
-    margin-bottom: 15px;
-    font-size: 1.3rem;
-}
-
-.playlist-area {
-    max-height: 300px;
-    overflow-y: auto;
-}
-
-.playlist {
+/* 播放列表等样式 */
+.playlist, .playlists-list, .library-songs {
     list-style: none;
 }
 
-.playlist-item {
-    padding: 12px 15px;
+.playlist-item, .library-song-item {
+    padding: 10px;
     background: rgba(255, 255, 255, 0.1);
     border-radius: 8px;
-    margin-bottom: 8px;
+    margin-bottom: 5px;
     cursor: pointer;
-    transition: all 0.3s ease;
     display: flex;
     align-items: center;
 }
 
-.playlist-item:hover {
+.playlist-item:hover, .library-song-item:hover {
     background: rgba(255, 255, 255, 0.2);
 }
 
@@ -487,121 +375,30 @@ body {
     color: #ffd700;
 }
 
-.playlist-item .song-number {
-    margin-right: 10px;
-    font-weight: bold;
-}
-
-.playlist-item .song-name {
+.playlist-item .song-name, .library-song-item .song-name {
     flex: 1;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
-.playlist-item .song-duration {
-    margin-left: 10px;
-    font-size: 0.9rem;
-    color: #ddd;
-}
-
-/* 播放列表操作按钮 */
-.playlist-actions {
-    display: flex;
-    justify-content: flex-end;
-    margin-bottom: 10px;
-}
-
 .btn-small {
-    padding: 6px 12px;
+    padding: 8px 12px;
     border-radius: 6px;
     border: none;
     background: rgba(255, 255, 255, 0.2);
     color: white;
     font-size: 0.85rem;
     cursor: pointer;
-    transition: all 0.3s ease;
 }
 
 .btn-small:hover {
     background: rgba(255, 255, 255, 0.3);
 }
 
-.btn-small.btn-icon {
-    padding: 6px 10px;
-    margin-left: 5px;
-}
-
-/* Modal样式 */
-.modal-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: rgba(0, 0, 0, 0.7);
+.playlist-actions, .library-actions {
     display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 1000;
-}
-
-.modal {
-    background: rgba(30, 30, 30, 0.9);
-    border-radius: 15px;
-    padding: 20px;
-    max-width: 400px;
-    width: 90%;
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
-}
-
-.modal-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 15px;
-}
-
-.modal-header h3 {
-    margin: 0;
-}
-
-.btn-close {
-    background: none;
-    border: none;
-    color: white;
-    font-size: 1.5rem;
-    cursor: pointer;
-    line-height: 1;
-}
-
-.modal-body {
-    display: flex;
-    flex-direction: column;
+    justify-content: flex-end;
     gap: 10px;
-}
-
-.form-select,
-.btn-primary {
-    padding: 10px;
-    border-radius: 6px;
-    border: none;
-    background: rgba(255, 255, 255, 0.2);
-    color: white;
-    cursor: pointer;
-}
-
-.btn-primary:hover {
-    background: rgba(255, 255, 255, 0.3);
-}
-
-/* 歌单操作按钮 */
-.playlist-actions-mini {
-    display: flex;
-    gap: 5px;
-}
-
-.playlist-actions-mini button {
-    padding: 4px 8px;
-    font-size: 0.8rem;
+    margin-bottom: 10px;
 }
