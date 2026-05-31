@@ -8,18 +8,69 @@ class MusicPlayer {
         this.volume = 1;
         this.lyrics = [];
         this.musicLibrary = []; // 本地歌曲库
+        this.currentPlaylistIndices = []; // 当前播放列表的歌曲索引
         this.playlists = {}; // 歌单 { name: { songs: [] } }
 
-        console.log('MusicPlayer 初始化开始');
+        this.DB_NAME = 'MusicPlayerDB';
+        this.DB_VERSION = 11;
+        this.STORES = ['musicFiles', 'playlists', 'currentPlaylist'];
+
         this.initElements();
-        console.log('initElements 完成');
         this.bindEvents();
-        console.log('bindEvents 完成');
         this.loadConfig();
-        console.log('loadConfig 完成');
         this.initLyricsDisplay();
-        this.loadMusicLibrary();
-        console.log('MusicPlayer 初始化完成');
+        this.loadMusicLibrary().then(() => {
+            this.renderMusicLibrary();
+            this.renderPlaylists();
+            return this.loadPlaylists();
+        }).then(() => {
+            this.renderPlaylists();
+            return this.loadCurrentPlaylist();
+        }).then(() => {
+            this.renderPlaylist();
+        }).catch(err => console.error('加载失败:', err));
+    }
+
+    // 统一的数据库初始化，确保所有存储都存在
+    initDB() {
+        return new Promise((resolve, reject) => {
+            let version = this.DB_VERSION;
+            const tryOpen = () => {
+                const request = indexedDB.open(this.DB_NAME, version);
+
+                request.onerror = () => reject(request.error);
+
+                request.onupgradeneeded = (event) => {
+                    const db = event.target.result;
+                    this.STORES.forEach(storeName => {
+                        if (!db.objectStoreNames.contains(storeName)) {
+                            const keyPath = storeName === 'musicFiles' || storeName === 'currentPlaylist'
+                                ? 'id'
+                                : 'name';
+                            const options = storeName === 'musicFiles' || storeName === 'currentPlaylist'
+                                ? { keyPath, autoIncrement: true }
+                                : { keyPath };
+                            db.createObjectStore(storeName, options);
+                            console.log(`存储 ${storeName} 已创建`);
+                        }
+                    });
+                };
+
+                request.onsuccess = (event) => {
+                    const db = event.target.result;
+                    const missingStores = this.STORES.filter(s => !db.objectStoreNames.contains(s));
+                    if (missingStores.length > 0) {
+                        console.log('缺少存储:', missingStores, '，使用版本', version + 1, '重新打开');
+                        db.close();
+                        version++;
+                        tryOpen();
+                        return;
+                    }
+                    resolve(db);
+                };
+            };
+            tryOpen();
+        });
     }
 
     initLyricsDisplay() {
@@ -50,22 +101,194 @@ class MusicPlayer {
         }
     }
 
-    // 从localStorage加载本地歌曲库
-    loadMusicLibrary() {
-        try {
-            const saved = localStorage.getItem('musicLibrary');
-            if (saved) {
-                const library = JSON.parse(saved);
-                // 需要重新创建blob URL，因为URL.createObjectURL创建的URL不能持久化
-                this.musicLibrary = library.map(song => ({
-                    ...song,
-                    url: URL.createObjectURL(song.file)
-                }));
-                console.log(`已加载 ${this.musicLibrary.length} 首歌曲`);
+    // 统一的数据库操作：确保存储存在
+    async withStore(storeName, mode, callback) {
+        const db = await this.initDB();
+        return new Promise((resolve, reject) => {
+            const transaction = db.transaction(storeName, mode);
+            const store = transaction.objectStore(storeName);
+            const result = callback(store);
+            if (result instanceof Promise) {
+                result.then(resolve).catch(reject);
+            } else {
+                resolve(result);
             }
-        } catch (err) {
-            console.error('加载失败:', err);
-        }
+        });
+    }
+
+    // 保存本地歌曲库到IndexedDB
+    async saveMusicLibrary() {
+        await this.initDB();
+        return new Promise((resolve, reject) => {
+            const request = indexedDB.open(this.DB_NAME);
+            request.onsuccess = (event) => {
+                const db = event.target.result;
+                const transaction = db.transaction(['musicFiles'], 'readwrite');
+                const store = transaction.objectStore('musicFiles');
+                store.clear();
+                const promises = this.musicLibrary.map(song => {
+                    return new Promise((res, rej) => {
+                        const req = store.add({
+                            name: song.name,
+                            artist: song.artist,
+                            album: song.album,
+                            genre: song.genre,
+                            duration: song.duration,
+                            type: song.file?.type,
+                            file: song.file
+                        });
+                        req.onsuccess = () => res();
+                        req.onerror = () => rej(req.error);
+                    });
+                });
+                Promise.all(promises).then(() => {
+                    console.log('本地歌曲库已保存到IndexedDB');
+                    resolve();
+                }).catch(reject);
+            };
+            request.onerror = () => reject(request.error);
+        });
+    }
+
+    // 从IndexedDB加载本地歌曲库
+    async loadMusicLibrary() {
+        await this.initDB();
+        return new Promise((resolve, reject) => {
+            const request = indexedDB.open(this.DB_NAME);
+            request.onsuccess = (event) => {
+                const db = event.target.result;
+                const transaction = db.transaction(['musicFiles'], 'readonly');
+                const store = transaction.objectStore('musicFiles');
+                const getAllRequest = store.getAll();
+
+                getAllRequest.onsuccess = () => {
+                    const songs = getAllRequest.result;
+                    if (songs && songs.length > 0) {
+                        this.musicLibrary = songs.map(song => ({
+                            ...song,
+                            url: URL.createObjectURL(song.file)
+                        }));
+                        console.log(`已从IndexedDB加载 ${this.musicLibrary.length} 首歌曲`);
+                    }
+                    resolve();
+                };
+                getAllRequest.onerror = () => reject(getAllRequest.error);
+            };
+            request.onerror = () => reject(request.error);
+        });
+    }
+
+    // 保存歌单到IndexedDB
+    async savePlaylists() {
+        await this.initDB();
+        return new Promise((resolve, reject) => {
+            const request = indexedDB.open(this.DB_NAME);
+            request.onsuccess = (event) => {
+                const db = event.target.result;
+                const transaction = db.transaction(['playlists'], 'readwrite');
+                const store = transaction.objectStore('playlists');
+                store.clear();
+                for (const [name, playlist] of Object.entries(this.playlists)) {
+                    store.add({ name: name, songs: playlist.songs });
+                }
+                transaction.oncomplete = () => {
+                    console.log('歌单已保存到IndexedDB');
+                    resolve();
+                };
+                transaction.onerror = () => reject(transaction.error);
+            };
+            request.onerror = () => reject(request.error);
+        });
+    }
+
+    // 从IndexedDB加载歌单
+    async loadPlaylists() {
+        await this.initDB();
+        return new Promise((resolve, reject) => {
+            const request = indexedDB.open(this.DB_NAME);
+            request.onsuccess = (event) => {
+                const db = event.target.result;
+                const transaction = db.transaction(['playlists'], 'readonly');
+                const store = transaction.objectStore('playlists');
+                const getAllRequest = store.getAll();
+
+                getAllRequest.onsuccess = () => {
+                    const playlists = getAllRequest.result;
+                    this.playlists = {};
+                    if (playlists && playlists.length > 0) {
+                        playlists.forEach(p => {
+                            this.playlists[p.name] = { songs: p.songs || [] };
+                        });
+                        console.log(`已从IndexedDB加载 ${Object.keys(this.playlists).length} 个歌单`);
+                    }
+                    resolve();
+                };
+                getAllRequest.onerror = () => reject(getAllRequest.error);
+            };
+            request.onerror = () => reject(request.error);
+        });
+    }
+
+    // 保存当前播放列表到IndexedDB
+    async saveCurrentPlaylist() {
+        await this.initDB();
+        return new Promise((resolve, reject) => {
+            const request = indexedDB.open(this.DB_NAME);
+            request.onsuccess = (event) => {
+                const db = event.target.result;
+                const transaction = db.transaction(['currentPlaylist'], 'readwrite');
+                const store = transaction.objectStore('currentPlaylist');
+                store.clear();
+                this.currentPlaylistIndices.forEach(songIndex => {
+                    store.add({ songIndex: songIndex });
+                });
+                transaction.oncomplete = () => {
+                    console.log('当前播放列表已保存');
+                    resolve();
+                };
+                transaction.onerror = () => reject(transaction.error);
+            };
+            request.onerror = () => reject(request.error);
+        });
+    }
+
+    // 从IndexedDB加载当前播放列表
+    async loadCurrentPlaylist() {
+        await this.initDB();
+        return new Promise((resolve, reject) => {
+            const request = indexedDB.open(this.DB_NAME);
+            request.onsuccess = (event) => {
+                const db = event.target.result;
+                const transaction = db.transaction(['currentPlaylist'], 'readonly');
+                const store = transaction.objectStore('currentPlaylist');
+                const getAllRequest = store.getAll();
+
+                getAllRequest.onsuccess = () => {
+                    const items = getAllRequest.result;
+                    this.currentPlaylistIndices = items.map(item => item.songIndex).filter(i => i !== undefined);
+
+                    // 根据索引重建播放列表
+                    this.playlist = [];
+                    this.currentPlaylistIndices.forEach(songIndex => {
+                        const song = this.musicLibrary[songIndex];
+                        if (song) {
+                            this.playlist.push({
+                                name: song.name,
+                                url: song.url,
+                                artist: song.artist,
+                                album: song.album,
+                                genre: song.genre,
+                                duration: null
+                            });
+                        }
+                    });
+
+                    resolve();
+                };
+                getAllRequest.onerror = () => reject(getAllRequest.error);
+            };
+            request.onerror = () => reject(request.error);
+        });
     }
 
     initElements() {
@@ -323,13 +546,16 @@ class MusicPlayer {
     // 切换面板显示/隐藏
     togglePanels() {
         const panels = document.getElementById('panels-container');
+        const isHidden = panels.classList.contains('hidden');
         panels.classList.toggle('hidden');
+        localStorage.setItem('panelsVisible', isHidden ? 'false' : 'true');
     }
 
     // 关闭面板
     closePanels() {
         const panels = document.getElementById('panels-container');
         panels.classList.add('hidden');
+        localStorage.setItem('panelsVisible', 'false');
     }
 
     // 初始化面板事件
@@ -393,17 +619,14 @@ class MusicPlayer {
             }
         }
 
-        // 面板默认隐藏，只有明确保存为显示时才显示
+        // 加载面板显示状态
         const panels = document.getElementById('panels-container');
         if (panels) {
-            // 强制设置为隐藏，除非明确保存为true
-            const savedState = localStorage.getItem('showPanels');
+            const savedState = localStorage.getItem('panelsVisible');
             if (savedState === 'true') {
                 panels.classList.remove('hidden');
             } else {
                 panels.classList.add('hidden');
-                // 清除可能存在的旧值
-                localStorage.removeItem('showPanels');
             }
         }
 
@@ -595,11 +818,12 @@ class MusicPlayer {
 
     // 添加文件到本地歌曲库
     addFilesToLibrary(files) {
-        let count = 0;
         const audioFiles = [];
 
         for (const file of files) {
-            if (file.type.startsWith('audio/')) {
+            const isAudioType = file.type.startsWith('audio/');
+            const isAudioByExt = file.name.match(/\.(mp3|wav|ogg|m4a|flac|aac)$/i);
+            if (isAudioType || isAudioByExt) {
                 const url = URL.createObjectURL(file);
                 audioFiles.push({
                     name: file.name.replace(/\.[^.]+$/, ''),
@@ -610,18 +834,25 @@ class MusicPlayer {
                     duration: null,
                     file: file
                 });
-                count++;
             }
         }
 
         if (audioFiles.length > 0) {
+            // 保存新添加歌曲在musicLibrary中的起始索引
+            const startIndex = this.musicLibrary.length;
             this.musicLibrary = [...this.musicLibrary, ...audioFiles];
+
+            // 更新当前播放列表索引
+            for (let i = 0; i < audioFiles.length; i++) {
+                this.currentPlaylistIndices.push(startIndex + i);
+            }
+
             alert(`成功添加 ${audioFiles.length} 首歌曲到本地歌曲库`);
             this.renderMusicLibrary();
-            this.saveMusicLibrary();
-            this.saveConfig();
+            this.saveMusicLibrary().catch(err => console.error('保存失败:', err));
+            this.saveCurrentPlaylist().catch(err => console.error('保存播放列表失败:', err));
 
-            // 如果是第一次添加歌曲，自动创建一个播放列表
+            // 如果是第一次添加歌曲，自动创建播放列表
             if (this.playlist.length === 0) {
                 this.createPlaylist('默认播放列表');
                 this.playlist = audioFiles.map(s => ({
@@ -637,6 +868,35 @@ class MusicPlayer {
         } else {
             alert('没有找到音频文件');
         }
+    }
+
+    // 从本地歌曲库添加歌曲到播放列表
+    addFromLibrary(indices) {
+        if (!indices || indices.length === 0) {
+            alert('请先选择歌曲');
+            return;
+        }
+
+        indices.forEach(index => {
+            const song = this.musicLibrary[index];
+            if (song) {
+                // 添加到播放列表
+                this.playlist.push({
+                    name: song.name,
+                    url: song.url,
+                    artist: song.artist,
+                    album: song.album,
+                    genre: song.genre,
+                    duration: null
+                });
+                // 添加到索引列表
+                this.currentPlaylistIndices.push(index);
+            }
+        });
+
+        this.renderPlaylist();
+        this.saveCurrentPlaylist().catch(err => console.error('保存播放列表失败:', err));
+        alert(`已添加 ${indices.length} 首歌曲到播放列表`);
     }
 
     // 渲染本地音乐库
@@ -794,6 +1054,7 @@ class MusicPlayer {
 
         this.playlists[name] = { songs: [] };
         this.renderPlaylists();
+        this.savePlaylists();
         alert(`歌单 "${name}" 创建成功`);
     }
 
@@ -806,6 +1067,7 @@ class MusicPlayer {
         if (confirm(`确定要删除歌单 "${name}" 吗？`)) {
             delete this.playlists[name];
             this.renderPlaylists();
+            this.savePlaylists();
         }
     }
 
@@ -819,6 +1081,7 @@ class MusicPlayer {
         delete this.playlists[oldName];
         this.playlists[newName] = playlist;
         this.renderPlaylists();
+        this.savePlaylists();
     }
 
     // 渲染歌单列表
@@ -840,6 +1103,10 @@ class MusicPlayer {
         const playlistsList = document.getElementById('playlists-list');
         playlistsList.innerHTML = '';
 
+        if (Object.keys(this.playlists).length === 0) {
+            playlistsList.innerHTML = '<p class="no-results">还没有歌单，请创建新歌单</p>';
+        }
+
         Object.keys(this.playlists).forEach(name => {
             const playlist = this.playlists[name];
             const playlistItem = document.createElement('div');
@@ -853,6 +1120,7 @@ class MusicPlayer {
                     <button class="btn-small btn-icon" data-playlist="${name}" data-action="play">▶</button>
                     <button class="btn-small btn-icon" data-playlist="${name}" data-action="play-shuffle">🔀</button>
                     <button class="btn-small btn-icon" data-playlist="${name}" data-action="add">+</button>
+                    <button class="btn-small btn-icon" data-playlist="${name}" data-action="rename">✏️</button>
                     <button class="btn-small btn-icon" data-playlist="${name}" data-action="delete">🗑</button>
                 </div>
             `;
@@ -868,6 +1136,10 @@ class MusicPlayer {
 
             playlistItem.querySelector('[data-action="add"]').addEventListener('click', () => {
                 this.openAddToPlaylistModal(name);
+            });
+
+            playlistItem.querySelector('[data-action="rename"]').addEventListener('click', () => {
+                this.openRenamePlaylistModal(name);
             });
 
             playlistItem.querySelector('[data-action="delete"]').addEventListener('click', () => {
@@ -917,6 +1189,7 @@ class MusicPlayer {
         document.getElementById('add-song-to-playlist').addEventListener('click', () => {
             const songIndex = parseInt(document.getElementById('playlist-song-select').value);
             this.playlists[playlistName].songs.push(songIndex);
+            this.savePlaylists();
             alert(`已添加歌曲到 "${playlistName}"`);
             this.renderPlaylists();
             this.closeModal();
@@ -938,6 +1211,48 @@ class MusicPlayer {
         if (overlay) overlay.remove();
     }
 
+    // 打开重命名歌单弹窗
+    openRenamePlaylistModal(oldName) {
+        const html = `
+            <div class="modal-overlay" id="modal-overlay">
+                <div class="modal">
+                    <div class="modal-header">
+                        <h3>重命名歌单 "${oldName}"</h3>
+                        <button class="btn-close" data-close>×</button>
+                    </div>
+                    <div class="modal-body">
+                        <input type="text" id="playlist-new-name" class="form-input" placeholder="新歌单名称" value="${oldName}">
+                        <button id="rename-playlist" class="btn-primary">确定</button>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        document.body.insertAdjacentHTML('beforeend', html);
+
+        document.getElementById('rename-playlist').addEventListener('click', () => {
+            const newName = document.getElementById('playlist-new-name').value.trim();
+            if (newName && newName !== oldName) {
+                this.renamePlaylist(oldName, newName);
+                alert(`已重命名为 "${newName}"`);
+            }
+            this.closeModal();
+        });
+
+        document.getElementById('modal-overlay').addEventListener('click', (e) => {
+            if (e.target.id === 'modal-overlay') {
+                this.closeModal();
+            }
+        });
+
+        document.querySelector('.btn-close').addEventListener('click', () => {
+            this.closeModal();
+        });
+
+        // 自动聚焦输入框
+        document.getElementById('playlist-new-name').select();
+    }
+
     // 播放歌单
     playPlaylist(name, shuffle = false) {
         const playlist = this.playlists[name];
@@ -946,8 +1261,10 @@ class MusicPlayer {
             return;
         }
 
-        // 创建新播放列表
+        // 创建新播放列表和索引
         this.playlist = [];
+        this.currentPlaylistIndices = [];
+
         playlist.songs.forEach(songIndex => {
             const song = this.musicLibrary[songIndex];
             if (song) {
@@ -959,16 +1276,50 @@ class MusicPlayer {
                     genre: song.genre,
                     duration: null
                 });
+                this.currentPlaylistIndices.push(songIndex);
             }
         });
 
         if (shuffle) {
             // 随机打乱
-            this.playlist.sort(() => Math.random() - 0.5);
+            const combined = this.playlist.map((song, i) => ({ song, index: this.currentPlaylistIndices[i] }));
+            combined.sort(() => Math.random() - 0.5);
+            this.playlist = combined.map(c => c.song);
+            this.currentPlaylistIndices = combined.map(c => c.index);
         }
 
         this.renderPlaylist();
         this.play(0);
+    }
+
+    // 从播放列表删除歌曲
+    removeFromPlaylist(index) {
+        if (index < 0 || index >= this.playlist.length) return;
+
+        const removedSong = this.playlist[index];
+        this.playlist.splice(index, 1);
+        this.currentPlaylistIndices.splice(index, 1);
+
+        // 如果删除的是当前播放或之前的歌曲，调整索引
+        if (index < this.currentIndex) {
+            this.currentIndex--;
+        } else if (index === this.currentIndex) {
+            // 如果删除的是当前播放的歌曲，播放下一首或停止
+            if (this.playlist.length > 0) {
+                if (this.currentIndex >= this.playlist.length) {
+                    this.currentIndex = this.playlist.length - 1;
+                }
+                this.play(this.currentIndex);
+            } else {
+                this.currentIndex = 0;
+                this.audio.src = '';
+                this.elements.songTitle.textContent = '未选择歌曲';
+                this.elements.songArtist.textContent = '-';
+            }
+        }
+
+        this.renderPlaylist();
+        this.saveCurrentPlaylist().catch(err => console.error('保存播放列表失败:', err));
     }
 
     // 渲染播放列表
@@ -986,9 +1337,16 @@ class MusicPlayer {
                 <span class="song-number">${index + 1}.</span>
                 <span class="song-name">${song.name}</span>
                 <span class="song-duration">${song.duration || '--:--'}</span>
+                <button class="btn-remove" data-index="${index}" title="删除">×</button>
             `;
 
-            li.addEventListener('click', () => this.play(index));
+            li.addEventListener('click', (e) => {
+                if (e.target.classList.contains('btn-remove')) {
+                    this.removeFromPlaylist(parseInt(e.target.dataset.index));
+                } else {
+                    this.play(index);
+                }
+            });
             this.elements.playlistElement.appendChild(li);
         });
     }
